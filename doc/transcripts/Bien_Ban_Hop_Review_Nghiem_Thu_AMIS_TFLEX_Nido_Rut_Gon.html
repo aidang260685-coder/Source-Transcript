@@ -330,19 +330,20 @@ table tr:hover { background: #f2f4f4; }
       <td>
         • <strong>Trường CTV:</strong> Thêm trường <em>"Cộng tác viên / Người giới thiệu"</em> độc lập với nhân viên kinh doanh nội bộ để tính hoa hồng môi giới <span data-ref="Review NghiemThu-Nido-Tflex#00:05:00">[Record#00:05:00]</span>.<br>
         • <strong>Mã số thuế (MST):</strong> Do hệ sinh thái MISA AMIS chưa tự động đẩy MST từ Tiềm năng sang Cơ hội, <strong>Nhân viên kinh doanh thống nhất nhập tay lại MST tại Cơ hội</strong> để vận hành thông suốt ngay. Hạng mục yêu cầu MISA phát triển tính năng đẩy tự động ước tính mất từ <strong>4 – 5 tháng</strong> (dự kiến Quý 2/2027), <strong>được tách riêng theo dõi độc lập và không dùng làm điều kiện ràng buộc nghiệm thu Giai đoạn 1 với đơn vị triển khai Nido</strong> <span data-ref="Review NghiemThu-Nido-Tflex#00:02:24">[Record#00:02:24]</span>.<br>
-        • <strong>Phiếu bảo hành (G31.1):</strong> Bộ phận Điều phối kinh doanh (BC) là đầu mối kích hoạt khi Kỹ thuật bàn giao máy đạt chuẩn <span data-ref="Review NghiemThu-Nido-Tflex#01:27:41">[Record#01:27:41]</span>.<br>
+        • <strong>Phiếu bảo hành (G31.1):</strong> Sau khi Kỹ thuật tải Biên bản nghiệm thu lên AMIS Công việc, hệ thống tự động sinh thông báo nhắc Bộ phận Điều phối kinh doanh (BC) tạo Phiếu bảo hành. <strong>Điều phối kinh doanh (BC)</strong> là đầu mối kích hoạt khi Kỹ thuật bàn giao máy đạt chuẩn <span data-ref="Review NghiemThu-Nido-Tflex#01:27:41">[Record#01:27:41]</span>. Đồng thời, cấu hình điều kiện tự động trên Phiếu bảo hành để <strong>định kỳ 03 tháng tự động sinh 01 thẻ tư vấn hoặc 01 thẻ công việc để Kỹ thuật thực hiện bảo dưỡng máy định kỳ</strong>.<br>
         • <strong>In thông số kỹ thuật máy:</strong> Tạm thời chưa in thông số kỹ thuật tự động từ CRM; hai bên sẽ họp thống nhất nội dung sau.
       </td>
       <td>
         <strong>Anh Khoa</strong> (Nido)<br>
         <strong>Anh Ân</strong> (IT)<br>
+        <strong>Điều phối kinh doanh</strong> (BC)<br>
         <strong>Sale Admin</strong>
       </td>
       <td style="text-align: center; font-weight: 700; color: #c0392b;">
         02/12/2026
       </td>
       <td>
-        <small style="color:#555;">Đơn vị triển khai (Nido) hoàn tất cấu hình trường CTV trước nghiệm thu; Lộ trình MISA phát triển (4–5 tháng) theo dõi riêng</small>
+        <small style="color:#555;">Đơn vị triển khai hoàn tất cấu hình trường CTV &amp; tự động hóa thông báo Phiếu bảo hành (định kỳ 3 tháng sinh thẻ bảo dưỡng); Lộ trình MISA (4–5 tháng) theo dõi riêng</small>
       </td>
     </tr>
     <tr>
@@ -387,7 +388,7 @@ table tr:hover { background: #f2f4f4; }
       <td>
         • <strong>Gỡ bỏ nhóm thẻ Hợp đồng bán:</strong> Trên AMIS Công việc, <strong>gỡ bỏ nhóm thẻ Hợp đồng bán đồng bộ từ CRM xuống</strong>; Sale Admin sẽ theo dõi và xem trực tiếp trên CRM để tránh phân tán thông tin.<br>
         • <strong>Đổi tên bước E23.1:</strong> Thành <strong>"Nhận máy (Kho, Điều phối kinh doanh - BC)"</strong> để phân biệt rõ khâu nhận máy từ nhà cung cấp về kho với giao khách hàng <span data-ref="Review NghiemThu-Nido-Tflex#00:55:24">[Record#00:55:24]</span>.<br>
-        • <strong>Hồ sơ bàn giao &amp; nghiệm thu kỹ thuật:</strong> Bộ phận Kỹ thuật (Anh Trung, Anh Thịnh) khi hoàn thành lắp đặt, chuyển giao máy sẽ <strong>tải lên các biểu mẫu: Biên bản nghiệm thu kỹ thuật, Biên bản thử nghiệm máy... đính kèm trực tiếp vào nhiệm vụ tương ứng trên AMIS Công việc</strong> để lưu trữ hồ sơ máy đầy đủ trên hệ thống <span data-ref="Review NghiemThu-Nido-Tflex#01:34:49">[Record#01:34:49]</span>.
+        • <strong>Hồ sơ bàn giao &amp; nghiệm thu kỹ thuật:</strong> Bộ phận Kỹ thuật (Anh Trung, Anh Thịnh) khi hoàn thành lắp đặt, chuyển giao máy sẽ <strong>tải lên các biểu mẫu: Biên bản nghiệm thu kỹ thuật, Biên bản thử nghiệm máy... đính kèm trực tiếp vào nhiệm vụ tương ứng trên AMIS Công việc</strong> để lưu trữ hồ sơ máy đầy đủ trên hệ thống <span data-ref="Review NghiemThu-Nido-Tflex#01:34:49">[Record#01:34:49]</span>; thao tác này đồng thời kích hoạt thông báo tự động cho Điều phối kinh doanh (BC) tạo Phiếu bảo hành.
       </td>
       <td>
         <strong>Sale Admin</strong> (Thơ, Vân)<br>
@@ -445,7 +446,7 @@ table tr:hover { background: #f2f4f4; }
   <strong>✅ Các điểm chốt chính &amp; Kế hoạch bước tiếp theo:</strong><br><br>
   1. <strong>Thông qua UAT theo Phụ lục 01:</strong> Xác nhận 6 phân hệ cơ bản đã cấu hình đúng nghiệp vụ. Phía đơn vị triển khai Nido (Anh Khoa, Anh Thành) tập trung xử lý các điểm tồn đọng kỹ thuật đã thảo luận.<br>
   2. <strong>Luồng Hợp đồng thuê máy (phiên bản cơ bản):</strong> Hạng mục ngoài phạm vi Giai đoạn 1 nhưng là nhu cầu thực tế cấp thiết theo chỉ đạo của Tổng Giám đốc. Hai bên thống nhất: <strong>tiến hành nghiệm thu hoàn tất Giai đoạn 1 trước, sau đó Nido và T-Flex phối hợp triển khai bổ sung luồng thuê máy phiên bản cơ bản ngay sau nghiệm thu</strong> (Anh Khoa gửi câu hỏi khảo sát; Chị Kim Anh, Chị Hiền và Anh Ân tổng hợp yêu cầu).<br>
-  3. <strong>Chính sách thời hạn bảo hành theo mã định danh (Serial):</strong> Máy chính bảo hành <strong>12 tháng</strong>; linh kiện phụ tùng bảo hành <strong>06 tháng</strong>. Chị Kim Anh (Mua hàng) phân loại danh mục, <strong>Anh Thành (Quản lý dự án Bên B - Nido)</strong> cập nhật vào danh mục hệ thống.<br>
+  3. <strong>Chính sách thời hạn bảo hành theo mã định danh (Serial) &amp; Bảo dưỡng định kỳ:</strong> Máy chính bảo hành <strong>12 tháng</strong>; linh kiện phụ tùng bảo hành <strong>06 tháng</strong>. Chị Kim Anh (Mua hàng) phân loại danh mục, <strong>Anh Thành (Quản lý dự án Bên B - Nido)</strong> cập nhật vào danh mục hệ thống. Sau khi Kỹ thuật tải Biên bản nghiệm thu lên AMIS Công việc, hệ thống tự động sinh thông báo nhắc Điều phối kinh doanh (BC) tạo Phiếu bảo hành; đồng thời thiết lập điều kiện trên Phiếu bảo hành để <strong>định kỳ 03 tháng tự động sinh 01 thẻ tư vấn hoặc thẻ công việc bảo dưỡng máy định kỳ</strong>.<br>
   4. <strong>Định hướng giai đoạn tiếp theo do Ban Giám đốc đề xuất — Tích hợp Chữ ký số:</strong> Ban Giám đốc đề xuất và định hướng đưa tính năng <strong>ký số điện tử trực tiếp trên AMIS Quy trình</strong> vào triển khai ở <strong>Giai đoạn tiếp theo</strong> nhằm khép kín luồng duyệt và ký kết hợp đồng số không cần in giấy.<br>
   5. <strong>Quy trình &amp; Kế hoạch nghiệm thu tiếp theo:</strong> Sau khi Nido hoàn thành toàn bộ chỉnh sửa kỹ thuật (hạn chót ngày <strong>05/12/2026</strong>), đơn vị triển khai báo lại cho bộ phận IT T-Flex. Anh Đặng Hoàng Ân (IT) sẽ trực tiếp kiểm tra, đối soát độc lập trong các ngày <strong>07 - 08/12/2026</strong>, báo cáo Ban Giám đốc để chốt nghiệm thu và hai bên tiến hành ký Biên bản nghiệm thu Giai đoạn 1 dự kiến vào ngày <strong>10/12/2026</strong>.
 </div>
