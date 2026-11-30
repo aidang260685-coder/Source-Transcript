@@ -424,7 +424,7 @@ table tr:hover { background: #f2f4f4; }
       <td>
         • <strong>Cấp mã mới (Bước 7b):</strong> <strong>Bộ phận Điều phối kinh doanh (BC)</strong> là đầu mối duy nhất cấp mã Nhà cung cấp (NCC), Khách hàng (KH) và Hàng hóa (HH). Trường hợp Kế toán hoặc các bộ phận khác cần tạo mã mới sẽ thông báo cho BC để cấp mã, đảm bảo tính chuẩn hóa và đồng bộ danh mục gốc giữa AMIS Kế toán và CRM <span data-ref="Review NghiemThu-Nido-Tflex#00:30:04">[Record#00:30:04]</span>.<br>
         • <strong>Đề nghị chi tiền (Bước 19a):</strong> Hệ thống tự động sinh chứng từ chi tiền khi đề nghị thanh toán được duyệt trên Quy trình <span data-ref="Review NghiemThu-Nido-Tflex#00:46:31">[Record#00:46:31]</span>.<br>
-        • <strong>Phân loại bảo hành theo mã định danh (Serial):</strong> Máy chính bảo hành 12 tháng, phụ tùng 06 tháng; Chị Kim Anh gửi danh mục (hạn 02/12), Anh Thành (Nido) nạp danh mục vào hệ thống (hạn 04/12).
+        • <strong>Phân loại bảo hành theo mã định danh (Serial):</strong> Máy chính bảo hành 12 tháng, phụ tùng 06 tháng; <strong>Chị Kim Anh đã xác nhận (confirm) hoàn tất danh mục với Anh Thành (QLDA Nido)</strong>, hiện đang chờ phía Nido nạp/cập nhật lên hệ thống để T-Flex kiểm tra, đối soát lại (hạn 04/12/2026).
       </td>
       <td>
         <strong>Điều phối kinh doanh</strong> (BC)<br>
@@ -436,7 +436,7 @@ table tr:hover { background: #f2f4f4; }
         04/12/2026
       </td>
       <td>
-        <small style="color:#555;">BC quản lý tập trung mã NCC/KH/HH; Hoàn tất nạp danh mục bảo hành &amp; khóa luồng dữ liệu danh mục gốc</small>
+        <small style="color:#555;">BC quản lý tập trung mã NCC/KH/HH; Danh mục bảo hành đã confirm xong với Nido, chờ nạp hệ thống để kiểm tra lại trước 04/12</small>
       </td>
     </tr>
   </tbody>
@@ -447,7 +447,7 @@ table tr:hover { background: #f2f4f4; }
   <strong>✅ Các điểm chốt chính &amp; Kế hoạch bước tiếp theo:</strong><br><br>
   1. <strong>Thông qua UAT theo Phụ lục 01:</strong> Xác nhận 6 phân hệ cơ bản đã cấu hình đúng nghiệp vụ. Phía đơn vị triển khai Nido (Anh Khoa, Anh Thành) tập trung xử lý các điểm tồn đọng kỹ thuật đã thảo luận.<br>
   2. <strong>Luồng Hợp đồng thuê máy (phiên bản cơ bản):</strong> Hạng mục ngoài phạm vi Giai đoạn 1 nhưng là nhu cầu thực tế cấp thiết theo chỉ đạo của Tổng Giám đốc. Hai bên thống nhất: <strong>tiến hành nghiệm thu hoàn tất Giai đoạn 1 trước, sau đó Nido và T-Flex phối hợp triển khai bổ sung luồng thuê máy phiên bản cơ bản ngay sau nghiệm thu</strong> (Anh Khoa gửi câu hỏi khảo sát; Chị Kim Anh, Chị Hiền và Anh Ân tổng hợp yêu cầu).<br>
-  3. <strong>Chính sách thời hạn bảo hành theo mã định danh (Serial) &amp; Bảo dưỡng định kỳ:</strong> Máy chính bảo hành <strong>12 tháng</strong>; linh kiện phụ tùng bảo hành <strong>06 tháng</strong>. Chị Kim Anh (Mua hàng) phân loại danh mục, <strong>Anh Thành (Quản lý dự án Bên B - Nido)</strong> cập nhật vào danh mục hệ thống. Sau khi Kỹ thuật tải Biên bản nghiệm thu lên AMIS Công việc, hệ thống tự động sinh thông báo nhắc Điều phối kinh doanh (BC) tạo Phiếu bảo hành; đồng thời thiết lập điều kiện trên Phiếu bảo hành để <strong>định kỳ 03 tháng tự động sinh 01 thẻ tư vấn hoặc thẻ công việc bảo dưỡng máy định kỳ</strong>.<br>
+  3. <strong>Chính sách thời hạn bảo hành theo mã định danh (Serial) &amp; Bảo dưỡng định kỳ:</strong> Máy chính bảo hành <strong>12 tháng</strong>; linh kiện phụ tùng bảo hành <strong>06 tháng</strong>. Danh mục bảo hành đã được <strong>Chị Kim Anh (Mua hàng) xác nhận (confirm) xong với Anh Thành (Quản lý dự án Bên B - Nido)</strong>; hiện chờ Nido nạp lên hệ thống để T-Flex kiểm tra, đối soát lại trước ngày 04/12/2026. Sau khi Kỹ thuật tải Biên bản nghiệm thu lên AMIS Công việc, hệ thống tự động sinh thông báo nhắc Điều phối kinh doanh (BC) tạo Phiếu bảo hành; đồng thời thiết lập điều kiện trên Phiếu bảo hành để <strong>định kỳ 03 tháng tự động sinh 01 thẻ tư vấn hoặc thẻ công việc bảo dưỡng máy định kỳ</strong>.<br>
   4. <strong>Định hướng giai đoạn tiếp theo do Ban Giám đốc đề xuất — Tích hợp Chữ ký số:</strong> Ban Giám đốc đề xuất và định hướng đưa tính năng <strong>ký số điện tử trực tiếp trên AMIS Quy trình</strong> vào triển khai ở <strong>Giai đoạn tiếp theo</strong> nhằm khép kín luồng duyệt và ký kết hợp đồng số không cần in giấy.<br>
   5. <strong>Quy trình &amp; Kế hoạch nghiệm thu tiếp theo:</strong> Sau khi Nido hoàn thành toàn bộ chỉnh sửa kỹ thuật (hạn chót ngày <strong>05/12/2026</strong>), đơn vị triển khai báo lại cho bộ phận IT T-Flex. Anh Đặng Hoàng Ân (IT) sẽ trực tiếp kiểm tra, đối soát độc lập trong các ngày <strong>07 - 08/12/2026</strong>, báo cáo Ban Giám đốc để chốt nghiệm thu và hai bên tiến hành ký Biên bản nghiệm thu Giai đoạn 1 dự kiến vào ngày <strong>10/12/2026</strong>.
 </div>
