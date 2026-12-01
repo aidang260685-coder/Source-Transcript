@@ -1,0 +1,28 @@
+---
+description: Quy chuẩn bảo mật, cấm hardcode, quản lý file lớn và Harness Engineering cho dự án Source-Transcript
+globs: **/*.py, **/*.md, **/*.json, **/*.html
+alwaysApply: true
+---
+
+# Source-Transcript AI Rules
+
+Khi làm việc trong workspace này, mọi AI Agent bắt buộc phải tuân thủ:
+
+## 1. Bảo mật & Xác thực Người dùng (Strict Privacy)
+- Mọi mật khẩu, PAT, Secret Key, API Key, file ghi âm nội bộ **TUYỆT ĐỐI KHÔNG ĐƯỢC TỰ Ý CHIA SẺ** cho agent khác.
+- Phải có sự **XÁC NHẬN (CONFIRM)** từ người dùng trước khi ủy quyền hoặc chuyển giao dữ liệu.
+- Không commit bí mật vào Git.
+
+## 2. Zero Hardcoding Policy
+- **CẤM hardcode đường dẫn tuyệt đối** (`C:\`, `D:\`, `/home/`). Luôn dùng `Path(__file__).resolve().parent.parent` hoặc biến môi trường `BASE_DIR`.
+- **CẤM hardcode thông tin bí mật & IP nội bộ**.
+- **Chính sách File Lớn (> 45 MB)**: Toàn bộ file ghi âm `.m4a`, video `.mp4`, checkpoint mô hình chỉ lưu trữ ở local, **TUYỆT ĐỐI KHÔNG COMMIT/PUSH LÊN GIT**.
+
+## 3. Harness Engineering (Zero Hallucination)
+- Tuân thủ vòng lặp 5 pha: `GATHER -> CURATE -> ACT -> VERIFY -> RETRY`.
+- Mọi số liệu, % hoàn thành, quyết định BOD trong biên bản họp phải có mã dẫn chứng `<span data-ref='file#HH:MM:SS'>` trỏ về transcript gốc.
+- Kết quả biên bản họp phải qua các cổng kiểm chứng tất định trước khi xuất bản ra `output/` và ghi nhật ký vào `runs/`.
+
+## 4. Chuẩn Tiếng Việt & Giới Tính
+- 100% file lưu bảng mã UTF-8 chuẩn Unicode dựng sẵn (NFC).
+- Chuẩn hóa danh xưng `Anh` / `Chị` theo đúng nhân sự công ty, không đoán mò giới tính.

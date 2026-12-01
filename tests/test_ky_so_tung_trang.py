@@ -1,0 +1,294 @@
+# -*- coding: utf-8 -*-
+"""
+Kiểm thử tự động module ký số hàng loạt từng trang PDF & đa file (MISA - SAFE-CA).
+Sử dụng chứng thư thử nghiệm PKCS#12 (.pfx) tự sinh và file PDF giả lập 3 trang.
+"""
+
+import sys
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import datetime, timedelta
+
+from fpdf import FPDF
+from pypdf import PdfReader
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR / "tools"))
+
+from ky_so_tung_trang import (
+    tach_trang_pdf,
+    tao_signer_pfx,
+    thuc_hien_ky_hang_loat,
+    ky_file_nhieu_trang,
+    ky_danh_sach_nhieu_file,
+    thu_thap_file_pdf_tu_thu_muc,
+    _la_driver_pkcs11_hop_le,
+    tim_driver_pkcs11_windows,
+    parse_box_coordinates,
+    sanitize_filename
+)
+
+
+def create_dummy_pdf(pdf_path: Path, num_pages: int = 3):
+    """Tạo file PDF giả lập có text số chứng từ MISA bằng fpdf."""
+    pdf = FPDF()
+    for i in range(1, num_pages + 1):
+        pdf.add_page()
+        pdf.set_font("Arial", "B", 16)
+        pdf.cell(0, 10, "CONG TY TNHH KIEN THANH TIN", ln=True)
+        pdf.set_font("Arial", "", 12)
+        pdf.cell(0, 10, f"So: PXK00{i}", ln=True)
+        pdf.cell(0, 10, f"Khach hang: Dai ly So {i}", ln=True)
+    pdf.output(str(pdf_path))
+
+
+def create_test_pfx(pfx_path: Path, pfx_pin: str = "123456"):
+    """Tạo chứng thư số tự ký .pfx giả lập cho kiểm thử."""
+    key = rsa.generate_private_key(
+        public_exponent=65537,
+        key_size=2048
+    )
+    subject = issuer = x509.Name([
+        x509.NameAttribute(NameOID.COUNTRY_NAME, "VN"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Cong ty TNHH Kien Thanh Tin"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "KTT Test Signer")
+    ])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now() - timedelta(days=1))
+        .not_valid_after(datetime.now() + timedelta(days=365))
+        .sign(key, hashes.SHA256())
+    )
+    pfx_data = pkcs12.serialize_key_and_certificates(
+        name=b"KTT Test Cert",
+        key=key,
+        cert=cert,
+        cas=None,
+        encryption_algorithm=serialization.BestAvailableEncryption(pfx_pin.encode("utf-8"))
+    )
+    with open(pfx_path, "wb") as f:
+        f.write(pfx_data)
+
+
+class TestKySoTungTrang(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = Path(tempfile.mkdtemp())
+        self.test_pdf = self.temp_dir / "misa_demo.pdf"
+        self.test_pfx = self.temp_dir / "test_signer.pfx"
+        self.pages_dir = self.temp_dir / "pages"
+        self.out_dir = self.temp_dir / "signed"
+        self.sample_pin = f"pin_{int(datetime.now().timestamp())}"
+
+        create_dummy_pdf(self.test_pdf, num_pages=3)
+        create_test_pfx(self.test_pfx, pfx_pin=self.sample_pin)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_sanitize_filename(self):
+        self.assertEqual(sanitize_filename("PXK/001:2026"), "PXK_001_2026")
+        self.assertEqual(sanitize_filename("  don hang 123  "), "don_hang_123")
+
+    def test_parse_box_coordinates(self):
+        box = parse_box_coordinates("380,40,570,120")
+        self.assertEqual(box, (380, 40, 570, 120))
+
+    def test_tach_va_ky_hang_loat_misa(self):
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+        box = (380, 40, 570, 120)
+        stats = thuc_hien_ky_hang_loat(
+            input_pdf=self.test_pdf,
+            out_dir=self.out_dir,
+            pages_dir=self.pages_dir,
+            signer=signer,
+            box=box,
+            name_regex=r"So:\s*(\S+)"
+        )
+        self.assertEqual(stats["total"], 3)
+        self.assertEqual(stats["success"], 3)
+        self.assertEqual(stats["failed"], 0)
+
+        signed_files = sorted(list(self.out_dir.glob("*.pdf")))
+        self.assertEqual(len(signed_files), 3)
+
+    def test_ky_moi_trang_trong_cung_mot_file(self):
+        """Kiểm thử ký nháy / đóng dấu lên TOÀN BỘ CÁC TRANG trong cùng 1 file PDF."""
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+        box = (380, 40, 570, 120)
+        out_single_pdf = self.out_dir / "signed_all_pages.pdf"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+
+        pages_signed = ky_file_nhieu_trang(
+            input_file=self.test_pdf,
+            output_file=out_single_pdf,
+            signer=signer,
+            box=box,
+            pages_target="all"
+        )
+
+        self.assertEqual(pages_signed, 3)
+        self.assertTrue(out_single_pdf.exists())
+
+        # Kiểm tra file đầu ra vẫn đủ 3 trang nguyên vẹn
+        reader = PdfReader(str(out_single_pdf))
+        self.assertEqual(len(reader.pages), 3)
+
+    def test_ky_hang_loat_nhieu_file(self):
+        """Kiểm thử ký hàng loạt nhiều file PDF khác nhau."""
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+        box = (380, 40, 570, 120)
+
+        # Tạo 3 file PDF riêng biệt
+        file_list = []
+        for i in range(1, 4):
+            f_path = self.temp_dir / f"hop_dong_{i}.pdf"
+            create_dummy_pdf(f_path, num_pages=2)
+            file_list.append(f_path)
+
+        stats = ky_danh_sach_nhieu_file(
+            file_paths=file_list,
+            out_dir=self.out_dir,
+            signer=signer,
+            box=box,
+            pages_target="last"
+        )
+
+        self.assertEqual(stats["total"], 3)
+        self.assertEqual(stats["success"], 3)
+        self.assertEqual(stats["failed"], 0)
+
+        # Kiểm tra các file đã ký
+        for f in file_list:
+            signed_f = self.out_dir / f.name
+            self.assertTrue(signed_f.exists())
+            reader = PdfReader(str(signed_f))
+            self.assertEqual(len(reader.pages), 2)
+
+    def test_loai_tru_msvcp110_va_kiem_tra_pkcs11_dll(self):
+        """Đảm bảo không bắt nhầm msvcp110.dll và chỉ chấp nhận DLL có C_GetFunctionList."""
+        fake_msvc = self.temp_dir / "msvcp110.dll"
+        fake_msvc.write_bytes(b"MZ...C_GetFunctionList...")
+        self.assertFalse(_la_driver_pkcs11_hop_le(fake_msvc))
+
+        fake_non_p11 = self.temp_dir / "random_p11.dll"
+        fake_non_p11.write_bytes(b"MZ...not_a_pkcs11_driver...")
+        self.assertFalse(_la_driver_pkcs11_hop_le(fake_non_p11))
+
+        fake_safeca = self.temp_dir / "SafeCA_p11.dll"
+        fake_safeca.write_bytes(b"MZ...dummy...C_GetFunctionList...end")
+        self.assertTrue(_la_driver_pkcs11_hop_le(fake_safeca))
+
+        for dll in tim_driver_pkcs11_windows():
+            self.assertNotIn("msvcp", Path(dll).name.lower())
+
+    def test_quet_va_ky_theo_thu_muc_de_quy(self):
+        """Kiểm thử chọn thư mục PDF (có thư mục con), loại trừ thư mục xuất và giữ cấu trúc thư mục."""
+        folder_root = self.temp_dir / "ho_so_thang_12"
+        sub_hd = folder_root / "HopDong"
+        sub_out = folder_root / "signed_inside"
+        sub_hd.mkdir(parents=True, exist_ok=True)
+        sub_out.mkdir(parents=True, exist_ok=True)
+
+        f1 = folder_root / "bien_ban_01.pdf"
+        f2 = sub_hd / "hop_dong_02.pdf"
+        f_tmp = folder_root / "nhap.tmp.pdf"
+        f_ignored = sub_out / "da_ky_truoc.pdf"
+        create_dummy_pdf(f1, num_pages=1)
+        create_dummy_pdf(f2, num_pages=2)
+        create_dummy_pdf(f_tmp, num_pages=1)
+        create_dummy_pdf(f_ignored, num_pages=1)
+
+        # Quét không đệ quy -> chỉ thấy f1
+        non_rec = thu_thap_file_pdf_tu_thu_muc(folder_root, recursive=False, exclude_dirs=[sub_out])
+        self.assertEqual([p.name for p in non_rec], ["bien_ban_01.pdf"])
+
+        # Quét đệ quy -> thấy f1 & f2, bỏ qua .tmp.pdf và sub_out
+        rec_files = thu_thap_file_pdf_tu_thu_muc(folder_root, recursive=True, exclude_dirs=[sub_out])
+        self.assertEqual(len(rec_files), 2)
+
+        # Ký toàn bộ thư mục với preserve_structure=True
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+        stats = ky_danh_sach_nhieu_file(
+            file_paths=rec_files,
+            out_dir=sub_out,
+            signer=signer,
+            box=(380, 40, 570, 120),
+            pages_target="last",
+            base_input_dir=folder_root,
+            preserve_structure=True
+        )
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["success"], 2)
+        self.assertEqual(stats["failed"], 0)
+        self.assertTrue((sub_out / "bien_ban_01.pdf").exists())
+        self.assertTrue((sub_out / "HopDong" / "hop_dong_02.pdf").exists())
+
+    def test_ky_pdf_kho_lon_A3_A2_A0_va_xoay_trang(self):
+        """Kiểm thử preview + ký số trên PDF khổ lớn (A3, A2, A0) ở mọi góc xoay 0/90/180/270."""
+        import fitz
+        import app_ky_so_ui as ui_mod
+        from ky_so_tung_trang import ky_mot_file
+
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+        cases = [
+            ("A3_doc", 842, 1191, 0, "A3 Dọc"),
+            ("A3_ngang", 1191, 842, 0, "A3 Ngang"),
+            ("A2_doc", 1191, 1684, 0, "A2 Dọc"),
+            ("A2_ngang", 1684, 1191, 0, "A2 Ngang"),
+            ("A2_rot90", 1191, 1684, 90, "A2 Ngang"),
+            ("A2_rot180", 1191, 1684, 180, "A2 Dọc"),
+            ("A2_rot270", 1191, 1684, 270, "A2 Ngang"),
+            ("A0_ngang", 3370, 2384, 0, "A0 Ngang"),
+        ]
+
+        for name, w, h, rot, expected_label in cases:
+            in_pdf = self.temp_dir / f"{name}.pdf"
+            out_pdf = self.out_dir / f"{name}_signed.pdf"
+            doc = fitz.open()
+            page = doc.new_page(width=w, height=h)
+            page.insert_text((60, 80), f"Ban ve {name}", fontsize=20)
+            if rot:
+                page.set_rotation(rot)
+            doc.save(str(in_pdf))
+            doc.close()
+
+            # 1. Kiểm tra preview không vượt quá 1400px cạnh dài và nhận diện đúng khổ giấy
+            prev = ui_mod._render_pdf_page_preview(in_pdf, 0)
+            self.assertEqual(prev["paper_size"], expected_label)
+            self.assertLessEqual(max(prev["img_width"], prev["img_height"]), 1405)
+
+            # 2. Đặt vùng ký ở góc dưới-phải theo hệ hiển thị (Visual)
+            vw, vh = prev["width_pts"], prev["height_pts"]
+            box_view = (vw - 260, 40, vw - 40, 140)
+            ky_mot_file(in_pdf, out_pdf, signer, box_view)
+
+            # 3. Xác minh widget chữ ký nằm ĐÚNG góc dưới-phải trong hệ toạ độ hiển thị của fitz
+            sdoc = fitz.open(str(out_pdf))
+            sp = sdoc[0]
+            widgets = list(sp.widgets())
+            self.assertEqual(len(widgets), 1, f"{name}: phải có đúng 1 widget chữ ký")
+            wrect = widgets[0].rect * sp.rotation_matrix
+            self.assertTrue(sp.rect.contains(wrect), f"{name}: chữ ký {wrect} nằm ngoài trang {sp.rect}")
+            # Trong fitz: gốc ở góc TRÊN-TRÁI -> y_top = vh - y2, y_bottom = vh - y1
+            self.assertAlmostEqual(wrect.x0, box_view[0], delta=2.0)
+            self.assertAlmostEqual(wrect.x1, box_view[2], delta=2.0)
+            self.assertAlmostEqual(wrect.y0, vh - box_view[3], delta=2.0)
+            self.assertAlmostEqual(wrect.y1, vh - box_view[1], delta=2.0)
+            sdoc.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

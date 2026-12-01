@@ -48,6 +48,10 @@ Tài liệu này (`AGENTS.md`) thiết lập các quy tắc bắt buộc cho to�
    - [`meeting-note`](./doc/Skill/meeting-note/SKILL.md): Tạo và cập nhật biên bản họp HTML chuẩn in PDF A4 lưu tại `output/` (gồm 3 khung `khung_kickoff.html`, `khung_weekly.html`, `khung_bsc_kpi.html` cho họp Báo cáo Quý / BSC & KPI từng bộ phận kèm đánh giá sau báo cáo của BOD, và `style.css` với letterhead & logo Công ty TNHH Kiên Thành Tín, font Montserrat). Mọi số liệu, % và quyết định của BOD phải gắn mã dẫn chứng `<span data-ref='file#HH:MM:SS'>`, vượt qua 8 cổng kiểm chứng tất định trước khi xuất bản và ghi log vào `runs/`.
    - [`vietnamese-spellcheck`](./doc/Skill/vietnamese-spellcheck/SKILL.md): Kiểm tra và sửa lỗi chính tả, dấu thanh, khoảng trắng, danh xưng giới tính (`Anh`/`Chị`) và kiểm tra Unicode code point (`check_unicode.py`).
    - [`mpp-project-reader`](./doc/Skill/mpp-project-reader/SKILL.md): Đọc, phân tích tiến độ, WBS, critical path và chi phí từ file Microsoft Project (`.mpp`).
+   - [`project-bootstrap`](./doc/Skill/project-bootstrap/SKILL.md): Tự động nhân bản và triển khai bộ khung setup chuẩn (AI Gateway, Agent Governance, Skills, Security & Deployment) sang bất kỳ dự án mới nào.
+   - [`graphify`](./doc/Skill/graphify/SKILL.md): Tra cứu kiến trúc dự án và quan hệ module thông qua đồ thị tri thức mã nguồn AST (`graphify-out/`).
+   - [`cyber-security-expert`](./doc/Skill/cyber-security-expert/SKILL.md): Rà soát an ninh mã nguồn, quét lỗ hổng và kiểm tra Release Gate trước khi xuất bản.
+   - [`code-review`](./doc/Skill/code-review/SKILL.md): Tự động review chất lượng mã nguồn Python, script xử lý và harness.
 
 ---
 

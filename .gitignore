@@ -23,6 +23,12 @@ models/
 *.pem
 *.pfx
 
+# Build outputs & installers (Local only)
+output/build/
+runs/pyinstaller_cache/
+*.spec
+*.exe
+
 # Logs & temp
 *.log
 *.tmp
