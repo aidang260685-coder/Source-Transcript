@@ -289,6 +289,122 @@ class TestKySoTungTrang(unittest.TestCase):
             self.assertAlmostEqual(wrect.y1, vh - box_view[1], delta=2.0)
             sdoc.close()
 
+    def test_khung_chu_ky_2_cot_tieng_viet_chuan_dn(self):
+        """Kiểm thử khung chữ ký số 2 cột có dấu tiếng Việt và đầy đủ trường DN chuẩn Foxit/Adobe."""
+        import fitz
+        from cryptography.x509.oid import ObjectIdentifier
+        from ky_so_tung_trang import ky_mot_file, _format_cert_dn_foxit
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        subject = issuer = x509.Name([
+            x509.NameAttribute(NameOID.COUNTRY_NAME, "VN"),
+            x509.NameAttribute(NameOID.STATE_OR_PROVINCE_NAME, "TP Hồ Chí Minh"),
+            x509.NameAttribute(NameOID.LOCALITY_NAME, "30 Đường Số 5, Phường 11, Quận 6, Thành Phố Hồ Chí Minh"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "CÔNG TY TNHH KIÊN THÀNH TÍN"),
+            x509.NameAttribute(ObjectIdentifier("0.9.2342.19200300.100.1.1"), "MST:0311814107"),
+            x509.NameAttribute(NameOID.EMAIL_ADDRESS, "ketoan@kienthanhtin.com"),
+        ])
+        now = datetime.utcnow()
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=365))
+            .sign(key, hashes.SHA256())
+        )
+        pfx_vn = self.temp_dir / "vn_dn.pfx"
+        pfx_vn.write_bytes(
+            pkcs12.serialize_key_and_certificates(
+                name=b"vn",
+                key=key,
+                cert=cert,
+                cas=None,
+                encryption_algorithm=serialization.BestAvailableEncryption(self.sample_pin.encode("utf-8"))
+            )
+        )
+
+        signer = tao_signer_pfx(str(pfx_vn), pfx_pass=self.sample_pin)
+        cn, dn_str = _format_cert_dn_foxit(signer.signing_cert)
+        self.assertEqual(cn, "CÔNG TY TNHH KIÊN THÀNH TÍN")
+        self.assertIn('C=VN, S=TP Hồ Chí Minh', dn_str)
+        self.assertIn('L="30 Đường Số 5, Phường 11, Quận 6, Thành Phố Hồ Chí Minh"', dn_str)
+        self.assertIn('OID.0.9.2342.19200300.100.1.1=MST:0311814107', dn_str)
+        self.assertIn('E=ketoan@kienthanhtin.com', dn_str)
+
+        out_pdf = self.out_dir / "signed_foxit_style.pdf"
+        ky_mot_file(self.test_pdf, out_pdf, signer, box=(75, 45, 255, 130))
+        self.assertTrue(out_pdf.exists())
+
+        sdoc = fitz.open(str(out_pdf))
+        extracted = sdoc[0].get_text().replace("\xa0", " ")
+        sdoc.close()
+        self.assertIn("Digitally signed by", extracted)
+        self.assertIn("CÔNG TY", extracted)
+        self.assertIn("KIÊN", extracted)
+        self.assertIn("OID.0.9.2342.19200300.100.1.1", extracted)
+        self.assertIn("Reason: I am the author of this", extracted)
+        self.assertIn("Location:", extracted)
+        self.assertIn("Date:", extracted)
+
+    def test_chon_trang_tuy_chinh_so_trang_va_khoang_trang(self):
+        """Kiểm thử nhập số trang rời rạc (1, 10) hoặc khoảng trang (1-2, 1-3, 8-) trên file 10 trang."""
+        import fitz
+        from ky_so_tung_trang import parse_page_selection
+
+        self.assertEqual(parse_page_selection("1, 10", 10), [0, 9])
+        self.assertEqual(parse_page_selection("1-2", 10), [0, 1])
+        self.assertEqual(parse_page_selection("1-3, 8-10", 10), [0, 1, 2, 7, 8, 9])
+        self.assertEqual(parse_page_selection("8-", 10), [7, 8, 9])
+        self.assertEqual(parse_page_selection("1, last", 10), [0, 9])
+        self.assertEqual(parse_page_selection("2; 5; 2", 10), [1, 4])
+        with self.assertRaises(ValueError):
+            parse_page_selection("15", 10)
+        with self.assertRaises(ValueError):
+            parse_page_selection("abc", 10)
+
+        # Tạo file 10 trang và chỉ ký đúng 2 trang (trang 1 và trang 10) trong cùng 1 file
+        pdf_10 = self.temp_dir / "hop_dong_10_trang.pdf"
+        create_dummy_pdf(pdf_10, num_pages=10)
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+
+        out_10 = self.out_dir / "hop_dong_10_trang_ky_2.pdf"
+        signed_cnt = ky_file_nhieu_trang(
+            input_file=pdf_10,
+            output_file=out_10,
+            signer=signer,
+            box=(380, 40, 570, 120),
+            pages_target="1, 10"
+        )
+        self.assertEqual(signed_cnt, 2)
+        sdoc = fitz.open(str(out_10))
+        self.assertEqual(len(sdoc), 10)
+        self.assertEqual(len(list(sdoc[0].widgets())), 1)
+        self.assertEqual(len(list(sdoc[9].widgets())), 1)
+        for p_idx in range(1, 9):
+            self.assertEqual(len(list(sdoc[p_idx].widgets())), 0)
+        sdoc.close()
+
+        # Kiểm thử chế độ tách MISA chỉ tách & ký đúng 2 trang "1-2" trong file 10 trang
+        misa_out = self.out_dir / "misa_2_pages"
+        misa_pages = self.temp_dir / "misa_2_split"
+        stats = thuc_hien_ky_hang_loat(
+            input_pdf=pdf_10,
+            out_dir=misa_out,
+            pages_dir=misa_pages,
+            signer=signer,
+            box=(380, 40, 570, 120),
+            name_regex=r"So[: ]+(\S+)",
+            selected_pages="1-2"
+        )
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["success"], 2)
+        self.assertTrue((misa_out / "0001_PXK001.pdf").exists())
+        self.assertTrue((misa_out / "0002_PXK002.pdf").exists())
+        self.assertFalse((misa_out / "0003_PXK003.pdf").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

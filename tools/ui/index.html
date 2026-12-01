@@ -529,13 +529,33 @@
       overflow: visible;
     }
     .sig-box-label {
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       padding: 2px 4px;
       pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      text-align: left;
+      box-sizing: border-box;
     }
-    .sig-box-sub {
-      font-size: 8.5px;
+    .sig-box-left {
+      flex: 0 0 43%;
+      text-align: center;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: #7F1D1D;
+      word-break: break-word;
+    }
+    .sig-box-right {
+      flex: 1;
+      font-size: 6.5px;
       font-weight: 500;
+      line-height: 1.2;
+      color: #991B1B;
+      overflow: hidden;
     }
     #sigBoxResizeHandle {
       position: absolute;
@@ -760,7 +780,16 @@
             <option value="last">Chỉ trang cuối cùng (Hợp đồng / Văn bản)</option>
             <option value="all">Tất cả các trang (Ký nháy / Đóng dấu từng trang)</option>
             <option value="first">Chỉ trang đầu tiên</option>
+            <option value="custom">✏️ Chọn trang tùy chỉnh (VD: 1, 10 hoặc 1-2)</option>
           </select>
+          <div id="customPagesGroup" class="is-hidden" style="margin-top: 8px;">
+            <input type="text" id="customPagesInput" class="form-control" placeholder="Nhập số trang hoặc khoảng trang: VD 1, 2 hoặc 1-2 hoặc 1, 10">
+            <div class="chips-group">
+              <button type="button" class="chip" data-pages="1-2">Trang 1-2</button>
+              <button type="button" class="chip" data-pages="1, last">Trang 1 &amp; cuối</button>
+              <button type="button" class="chip" id="btnAddCurrentPage">+ Trang đang xem</button>
+            </div>
+          </div>
         </div>
 
         <div class="form-group">
@@ -820,6 +849,8 @@
             <button type="button" class="chip" data-regex="Số PXK[: ]+(\S+)">Số PXK: (\S+)</button>
             <button type="button" class="chip" data-regex="SO[: ]+(\S+)">SO: (\S+)</button>
           </div>
+          <label for="misaPagesInput" style="margin-top: 8px; display: block;">Trang cần tách &amp; ký (để trống = tất cả):</label>
+          <input type="text" id="misaPagesInput" class="form-control" placeholder="VD: 1-2 hoặc 1, 5, 10 (để trống = tách hết)">
         </div>
 
         <!-- Thư mục lưu đầu ra -->
@@ -866,8 +897,13 @@
             <img id="pdfPreviewImg" src="" alt="Trang mẫu PDF để định vị vùng ký" width="595" height="842">
             <div id="sigBoxOverlay">
               <div class="sig-box-label">
-                <div>CHỮ KÝ SỐ</div>
-                <div class="sig-box-sub">KTT Verified</div>
+                <div class="sig-box-left" id="sigPreviewCompany">CHỮ KÝ SỐ</div>
+                <div class="sig-box-right">
+                  <div>Digitally signed by ...</div>
+                  <div>DN: C=VN, S=..., L=..., CN=...</div>
+                  <div>Reason: I am the author of this document</div>
+                  <div>Location: &nbsp; Date: YYYY.MM.DD</div>
+                </div>
               </div>
               <div id="sigBoxResizeHandle" title="Kéo để thay đổi kích thước vùng ký"></div>
             </div>
@@ -953,6 +989,10 @@
     const workflowType = document.getElementById('workflowType');
     const pageTargetGroup = document.getElementById('pageTargetGroup');
     const pagesTarget = document.getElementById('pagesTarget');
+    const customPagesGroup = document.getElementById('customPagesGroup');
+    const customPagesInput = document.getElementById('customPagesInput');
+    const btnAddCurrentPage = document.getElementById('btnAddCurrentPage');
+    const misaPagesInput = document.getElementById('misaPagesInput');
     const regexGroup = document.getElementById('regexGroup');
     const signMode = document.getElementById('signMode');
     const tokenConfigGroup = document.getElementById('tokenConfigGroup');
@@ -1041,6 +1081,39 @@
         regexGroup.classList.add('is-hidden');
         pageTargetGroup.classList.remove('is-hidden');
       }
+    });
+
+    // Hiển thị ô nhập trang tùy chỉnh khi chọn "custom"
+    pagesTarget.addEventListener('change', (e) => {
+      if (e.target.value === 'custom') {
+        customPagesGroup.classList.remove('is-hidden');
+        customPagesInput.focus();
+      } else {
+        customPagesGroup.classList.add('is-hidden');
+      }
+    });
+
+    // Chips chọn nhanh khoảng trang tùy chỉnh
+    document.querySelectorAll('#customPagesGroup .chip[data-pages]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        customPagesInput.value = chip.getAttribute('data-pages');
+      });
+    });
+
+    // Nút thêm số trang đang xem vào ô nhập trang tùy chỉnh
+    btnAddCurrentPage.addEventListener('click', () => {
+      const curPageNum = String((previewPageIndex || 0) + 1);
+      const existing = customPagesInput.value.trim();
+      if (!existing) {
+        customPagesInput.value = curPageNum;
+      } else {
+        const parts = existing.split(',').map(s => s.trim()).filter(Boolean);
+        if (!parts.includes(curPageNum)) {
+          parts.push(curPageNum);
+          customPagesInput.value = parts.join(', ');
+        }
+      }
+      customPagesInput.focus();
     });
 
     // Chuyển đổi Token / PFX
@@ -1364,7 +1437,7 @@
             const chipBtn = document.createElement('button');
             chipBtn.type = 'button';
             chipBtn.className = 'chip';
-            chipBtn.textContent = c.cert_label;
+            chipBtn.textContent = c.display_label || c.cert_label;
             chipBtn.addEventListener('click', () => {
               certLabelInput.value = c.cert_label;
             });
@@ -1522,6 +1595,9 @@
 
       const mode = signMode.value;
       const workflow = workflowType.value;
+      const customPagesVal = workflow === 'split_misa'
+        ? misaPagesInput.value.trim()
+        : customPagesInput.value.trim();
       const payload = {
         file_paths: selectedFilePaths,
         folder_path: selectedFolderPath,
@@ -1529,6 +1605,7 @@
         output_dir: outputDirInput.value.trim(),
         workflow: workflow,
         pages_target: pagesTarget.value,
+        custom_pages: customPagesVal,
         mode: mode,
         box: `${currentBox.x1},${currentBox.y1},${currentBox.x2},${currentBox.y2}`,
         name_regex: nameRegex.value,
@@ -1538,6 +1615,12 @@
         pfx_path: pfxPath.value.trim(),
         pfx_pass: document.getElementById('pfxPass').value
       };
+
+      if (workflow !== 'split_misa' && payload.pages_target === 'custom' && !payload.custom_pages) {
+        showBanner('error', 'Vui lòng nhập số trang cần ký (VD: 1, 2 hoặc 1-2 hoặc 1, 10).');
+        customPagesInput.focus();
+        return;
+      }
 
       if (mode === 'token') {
         if (!payload.dll_path) {
@@ -1627,10 +1710,42 @@
       try {
         const status = await window.pywebview.api.get_token_status();
         if (status && status.detected) {
-          tokenBadge.className = 'token-badge connected';
-          tokenBadgeText.textContent = `SAFE-CA Sẵn Sàng (${status.dll_name})`;
           dllPathInput.value = status.dll_path;
-          if (status.cert_label) certLabelInput.value = status.cert_label;
+          if (status.token_connected) {
+            tokenBadge.className = 'token-badge connected';
+            const tokInfo = status.token_label ? ` • ${status.token_label}` : '';
+            tokenBadgeText.textContent = `SAFE-CA Sẵn Sàng (${status.dll_name}${tokInfo})`;
+          } else {
+            tokenBadge.className = 'token-badge connected';
+            tokenBadgeText.textContent = `Đã thấy Driver (${status.dll_name} • Chưa cắm Token)`;
+          }
+          if (status.cert_label) {
+            certLabelInput.value = status.cert_label;
+          }
+          const pubCerts = (status.certs || []).filter(
+            c => c.cert_label && !String(c.cert_label).startsWith('Lỗi đọc token')
+          );
+          if (pubCerts.length > 0) {
+            const activeCount = pubCerts.filter(c => !c.is_expired).length;
+            showCertStatus(
+              'success',
+              `Đã tự nhận diện ${pubCerts.length} chứng thư trên Token (${activeCount} còn hiệu lực).`
+            );
+            if (pubCerts.length > 1) {
+              certSuggestions.innerHTML = '';
+              pubCerts.forEach(c => {
+                const chipBtn = document.createElement('button');
+                chipBtn.type = 'button';
+                chipBtn.className = 'chip';
+                chipBtn.textContent = c.display_label || c.cert_label;
+                chipBtn.addEventListener('click', () => {
+                  certLabelInput.value = c.cert_label;
+                });
+                certSuggestions.appendChild(chipBtn);
+              });
+              certSuggestions.classList.remove('is-hidden');
+            }
+          }
         } else {
           tokenBadge.className = 'token-badge disconnected';
           tokenBadgeText.textContent = 'Chưa tìm thấy Driver Token';

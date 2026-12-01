@@ -361,20 +361,57 @@ class SignerJsApi:
         return str(result[0]) if result else ""
 
     def get_token_status(self) -> Dict[str, Any]:
-        """Tự động kiểm tra trạng thái USB Token qua việc quét driver DLL."""
+        """Tự động kiểm tra trạng thái driver PKCS#11 và thiết bị USB Token đang cắm."""
         dlls = tim_driver_pkcs11_windows()
-        if dlls:
-            dll_p = Path(dlls[0])
+        if not dlls:
             return {
-                "detected": True,
-                "dll_path": str(dll_p),
-                "dll_name": dll_p.name,
+                "detected": False,
+                "token_connected": False,
+                "token_label": "",
+                "cert_label": "",
+                "certs": [],
+                "dll_path": "",
+                "dll_name": "",
                 "has_pkcs11": HAS_PKCS11
             }
+
+        selected_dll = Path(dlls[0])
+        token_connected = False
+        token_label = ""
+        cert_label = ""
+        public_certs: List[Dict[str, Any]] = []
+
+        if HAS_PKCS11:
+            for candidate in dlls:
+                try:
+                    certs = liet_ke_chung_thu(candidate, pin=None)
+                    if certs:
+                        selected_dll = Path(candidate)
+                        token_connected = True
+                        token_label = str(certs[0].get("token_label") or "")
+                        public_certs = certs
+                        valid_cert = next(
+                            (
+                                c for c in certs
+                                if c.get("cert_label")
+                                and not str(c.get("cert_label")).startswith("Lỗi đọc token")
+                            ),
+                            None
+                        )
+                        if valid_cert:
+                            cert_label = str(valid_cert["cert_label"])
+                        break
+                except Exception:
+                    continue
+
         return {
-            "detected": False,
-            "dll_path": "",
-            "dll_name": "",
+            "detected": True,
+            "token_connected": token_connected,
+            "token_label": token_label,
+            "cert_label": cert_label,
+            "certs": public_certs,
+            "dll_path": str(selected_dll),
+            "dll_name": selected_dll.name,
             "has_pkcs11": HAS_PKCS11
         }
 
@@ -399,6 +436,13 @@ class SignerJsApi:
 
         workflow = payload.get("workflow", "split_misa")
         pages_target = payload.get("pages_target", "all")
+        custom_pages = (payload.get("custom_pages") or "").strip()
+        if workflow != "split_misa" and pages_target == "custom":
+            if not custom_pages:
+                return {"error": "Vui lòng nhập số trang cần ký (VD: 1, 2 hoặc 1-2 hoặc 1, 10)."}
+            effective_pages_target = custom_pages
+        else:
+            effective_pages_target = pages_target
         mode = payload.get("mode", "token")
         box_str = payload.get("box", "380,40,570,120")
         name_regex = payload.get("name_regex") or r"Số[: ]+(\S+)"
@@ -474,7 +518,7 @@ class SignerJsApi:
                     out_dir=self.output_dir,
                     signer=signer,
                     box=box,
-                    pages_target=pages_target,
+                    pages_target=effective_pages_target,
                     progress_callback=progress_cb,
                     base_input_dir=base_input_dir,
                     preserve_structure=preserve_structure
@@ -488,7 +532,7 @@ class SignerJsApi:
                     output_file=out_f,
                     signer=signer,
                     box=box,
-                    pages_target=pages_target
+                    pages_target=effective_pages_target
                 )
                 progress_cb(1, 1, target_f.name, f"OK ({pages_cnt} trang)")
                 stats = {
@@ -509,11 +553,19 @@ class SignerJsApi:
                     box=box,
                     name_regex=name_regex,
                     limit=limit,
-                    progress_callback=progress_cb
+                    progress_callback=progress_cb,
+                    selected_pages=custom_pages or None
                 )
             return stats
         except Exception as e:
             return {"error": f"Lỗi trong quá trình ký lô: {str(e)}"}
+        finally:
+            pkcs11_sess = getattr(signer, "pkcs11_session", None)
+            if pkcs11_sess is not None:
+                try:
+                    pkcs11_sess.close()
+                except Exception:
+                    pass
 
     def open_output_dir(self):
         """Mở thư mục chứa các file đã ký trên Windows Explorer."""

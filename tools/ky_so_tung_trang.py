@@ -15,15 +15,33 @@ Tuân thủ:
 import os
 import sys
 import re
+import ssl
 import csv
 import glob
 import shutil
+import struct
 import getpass
 import argparse
+import tempfile
 from contextlib import nullcontext
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Tuple, Dict, Any, Callable, Union
+
+try:
+    from asn1crypto import x509 as asn1_x509
+except ImportError:
+    asn1_x509 = None
+
+try:
+    from cryptography import x509 as crypto_x509
+except ImportError:
+    crypto_x509 = None
+
+try:
+    import fitz  # PyMuPDF - dùng tạo khung chữ ký vector tiếng Việt Unicode sắc nét
+except ImportError:
+    fitz = None
 
 from pypdf import PdfReader, PdfWriter
 try:
@@ -34,7 +52,9 @@ except ImportError:
 from pyhanko.sign import fields, signers
 from pyhanko.sign.fields import SigFieldSpec
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+from pyhanko.pdf_utils import layout as pyhanko_layout
 from pyhanko.sign.signers.pdf_signer import PdfSignatureMetadata
+from pyhanko.stamp import StaticStampStyle
 
 try:
     from pyhanko.sign.pkcs11 import PKCS11Signer
@@ -55,28 +75,113 @@ def sanitize_filename(name: str, max_len: int = 80) -> str:
     return clean[:max_len]
 
 
+def parse_page_selection(spec: Union[str, List[int]], total_pages: int) -> List[int]:
+    """
+    Phân tích chuỗi hoặc danh sách chọn trang sang danh sách chỉ số 0-based đã sắp xếp, không trùng lặp.
+    Hỗ trợ linh hoạt:
+    - "all" / "" -> tất cả các trang [0..total_pages-1]
+    - "first" -> [0], "last" -> [total_pages-1]
+    - Số trang rời rạc (1-based): "1, 10" hoặc "2; 5"
+    - Khoảng trang (1-based): "1-2", "1-3, 8-10", "8-" (từ trang 8 đến hết), "-3" (từ trang 1 đến 3)
+    - Danh sách index 0-based (List[int]): [0, 2]
+    """
+    if total_pages <= 0:
+        raise ValueError("File PDF không có trang nào.")
+
+    if isinstance(spec, list):
+        valid = sorted({int(p) for p in spec if 0 <= int(p) < total_pages})
+        if not valid:
+            raise ValueError(f"Danh sách trang không hợp lệ (file có {total_pages} trang).")
+        return valid
+
+    raw = (str(spec) if spec is not None else "").strip().lower()
+    if not raw or raw == "all":
+        return list(range(total_pages))
+    if raw == "first":
+        return [0]
+    if raw == "last":
+        return [total_pages - 1]
+
+    # Chuẩn hoá dấu gạch ngang Unicode (–, —) và dấu chấm phẩy (;)
+    normalized = raw.replace("–", "-").replace("—", "-").replace(";", ",")
+    selected_indices = set()
+
+    for part in normalized.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        if "-" in token:
+            bounds = token.split("-", 1)
+            start_s = bounds[0].strip()
+            end_s = bounds[1].strip()
+            if not start_s and not end_s:
+                raise ValueError(f"Khoảng trang không hợp lệ: '{token}'. Ví dụ đúng: 1-2 hoặc 1, 10.")
+            try:
+                start_p = int(start_s) if start_s else 1
+                end_p = total_pages if (not end_s or end_s in ("last", "cuoi", "cuối")) else int(end_s)
+            except ValueError:
+                raise ValueError(f"Khoảng trang không hợp lệ: '{token}'. Vui lòng chỉ nhập số (VD: 1-2 hoặc 1, 10).")
+            if start_p < 1 or end_p < 1:
+                raise ValueError(f"Số trang phải lớn hơn hoặc bằng 1 (lỗi tại '{token}').")
+            if start_p > end_p:
+                start_p, end_p = end_p, start_p
+            if start_p > total_pages:
+                raise ValueError(f"Trang {start_p} vượt quá tổng số trang của file ({total_pages} trang).")
+            clamped_end = min(end_p, total_pages)
+            for p in range(start_p, clamped_end + 1):
+                selected_indices.add(p - 1)
+        else:
+            if token in ("last", "cuoi", "cuối"):
+                selected_indices.add(total_pages - 1)
+                continue
+            if token in ("first", "dau", "đầu"):
+                selected_indices.add(0)
+                continue
+            try:
+                p_num = int(token)
+            except ValueError:
+                raise ValueError(f"Số trang không hợp lệ: '{token}'. Ví dụ đúng: 1, 10 hoặc 1-2.")
+            if p_num < 1 or p_num > total_pages:
+                raise ValueError(f"Trang {p_num} không tồn tại (file có {total_pages} trang).")
+            selected_indices.add(p_num - 1)
+
+    if not selected_indices:
+        raise ValueError("Chưa có số trang hợp lệ nào được chọn. Ví dụ đúng: 1, 10 hoặc 1-2.")
+    return sorted(selected_indices)
+
+
 def tach_trang_pdf(
     input_pdf: Path,
     pages_dir: Path,
     name_regex: Optional[str] = None,
     limit: int = 0,
-    progress_callback: Optional[Callable[[int, int, str], None]] = None
+    progress_callback: Optional[Callable[[int, int, str], None]] = None,
+    selected_pages: Optional[Union[str, List[int]]] = None
 ) -> List[Tuple[int, Path, str]]:
     """
     Tách file PDF nhiều trang thành từng file 1 trang độc lập.
     Đọc text từng trang để bắt số chứng từ theo regex.
+    Hỗ trợ selected_pages (VD: "1, 10" hoặc "1-2") để chỉ tách các trang chỉ định.
     Trả về danh sách: (stt_trang, duong_dan_file_tach, so_chung_tu)
     """
     pages_dir.mkdir(parents=True, exist_ok=True)
     reader = PdfReader(str(input_pdf))
     total_pages = len(reader.pages)
-    process_count = min(limit, total_pages) if limit > 0 else total_pages
 
+    if selected_pages is not None and str(selected_pages).strip():
+        target_indices = parse_page_selection(selected_pages, total_pages)
+        if limit > 0:
+            target_indices = target_indices[:limit]
+    else:
+        process_count = min(limit, total_pages) if limit > 0 else total_pages
+        target_indices = list(range(process_count))
+
+    total_selected = len(target_indices)
     extracted_files: List[Tuple[int, Path, str]] = []
 
     # Mở reader và trích xuất text
     with (pdfplumber.open(str(input_pdf)) if pdfplumber else nullcontext()) as plumber_pdf:
-        for idx in range(process_count):
+        for step_idx, idx in enumerate(target_indices, 1):
             page_num = idx + 1
             doc_no = ""
             page_obj = reader.pages[idx]
@@ -112,7 +217,7 @@ def tach_trang_pdf(
             extracted_files.append((page_num, out_filepath, doc_no))
 
             if progress_callback:
-                progress_callback(page_num, process_count, f"Đã tách trang {page_num}/{process_count}: {filename}")
+                progress_callback(step_idx, total_selected, f"Đã tách trang {page_num} ({step_idx}/{total_selected}): {filename}")
 
     return extracted_files
 
@@ -126,11 +231,32 @@ _NON_PKCS11_DLL_PREFIXES = (
 )
 
 
+def _kiem_tra_kien_truc_pe_khop(data: bytes) -> bool:
+    """
+    Nếu tệp là nhị phân Windows PE (bắt đầu bằng 'MZ'), kiểm tra kiến trúc (x64/x86)
+    có khớp với tiến trình Python hiện tại hay không để tránh nạp nhầm DLL 32-bit vào app 64-bit.
+    """
+    if len(data) < 64 or data[:2] != b"MZ":
+        return True
+    try:
+        pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
+        if pe_offset + 6 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\x00\x00":
+            return True
+        machine = struct.unpack_from("<H", data, pe_offset + 4)[0]
+        is_64bit_process = sys.maxsize > 2**32
+        if is_64bit_process:
+            return machine == 0x8664  # IMAGE_FILE_MACHINE_AMD64
+        return machine == 0x014C      # IMAGE_FILE_MACHINE_I386
+    except Exception:
+        return True
+
+
 def _la_driver_pkcs11_hop_le(dll_path: Path) -> bool:
     """
     Kiểm tra an toàn một file .dll có thực sự là driver PKCS#11 (Cryptoki) hay không:
     1. Loại trừ các thư viện runtime hệ thống Windows (như msvcp110.dll).
-    2. Xác minh tệp có xuất hàm chuẩn Cryptoki 'C_GetFunctionList' (đọc nhị phân, không LoadLibrary).
+    2. Xác minh kiến trúc PE (64-bit/32-bit) tương thích với tiến trình hiện tại.
+    3. Xác minh tệp có xuất hàm chuẩn Cryptoki 'C_GetFunctionList' (đọc nhị phân, không LoadLibrary).
     """
     if not dll_path.is_file():
         return False
@@ -143,7 +269,9 @@ def _la_driver_pkcs11_hop_le(dll_path: Path) -> bool:
         # Mọi thư viện PKCS#11 chuẩn (SAFE-CA, TS24, VNPT, Viettel, ePass...) đều export C_GetFunctionList
         with open(dll_path, "rb") as f:
             data = f.read()
-        return b"C_GetFunctionList" in data
+        if b"C_GetFunctionList" not in data:
+            return False
+        return _kiem_tra_kien_truc_pe_khop(data)
     except OSError:
         return False
 
@@ -154,12 +282,17 @@ def tim_driver_pkcs11_windows() -> List[str]:
     prog_files = Path(os.environ.get("ProgramFiles", "C:" + os.sep + "Program Files"))
     prog_files_x86 = Path(os.environ.get("ProgramFiles(x86)", "C:" + os.sep + "Program Files (x86)"))
 
-    # Sắp xếp ưu tiên từ SAFE-CA / TS24 trước, sau đó tới các driver PKCS#11 phổ biến khác
+    # Sắp xếp ưu tiên từ SAFE-CA / SAFEcert / TS24 (64-bit System32 trước), sau đó tới các driver PKCS#11 phổ biến khác
     potential_patterns = [
+        str(sys_root / "System32" / "*safe-ca*.dll"),
+        str(sys_root / "System32" / "*safe_ca*.dll"),
         str(sys_root / "System32" / "*safeca*.dll"),
+        str(sys_root / "System32" / "*safecert*.dll"),
         str(sys_root / "System32" / "*ts24*.dll"),
         str(prog_files / "SAFE-CA" / "**" / "*.dll"),
         str(prog_files_x86 / "SAFE-CA" / "**" / "*.dll"),
+        str(prog_files / "SAFEcert" / "**" / "*.dll"),
+        str(prog_files_x86 / "SAFEcert" / "**" / "*.dll"),
         str(prog_files / "TS24" / "**" / "*.dll"),
         str(prog_files_x86 / "TS24" / "**" / "*.dll"),
         str(sys_root / "System32" / "*pkcs11*.dll"),
@@ -169,6 +302,13 @@ def tim_driver_pkcs11_windows() -> List[str]:
         str(sys_root / "System32" / "wdpkcs*.dll"),
         str(sys_root / "System32" / "*vnpt*p11*.dll"),
         str(sys_root / "System32" / "*viettel*p11*.dll"),
+        str(sys_root / "System32" / "*bkav*p11*.dll"),
+        str(sys_root / "System32" / "*fpt*p11*.dll"),
+        str(sys_root / "System32" / "*newca*.dll"),
+        str(sys_root / "System32" / "*fastca*.dll"),
+        str(sys_root / "System32" / "*easyca*.dll"),
+        str(sys_root / "SysWOW64" / "*safe-ca*.dll"),
+        str(sys_root / "SysWOW64" / "*safe_ca*.dll"),
         str(sys_root / "SysWOW64" / "*safeca*.dll"),
         str(sys_root / "SysWOW64" / "*pkcs11*.dll"),
         str(sys_root / "SysWOW64" / "*p11*.dll"),
@@ -236,32 +376,101 @@ def thu_thap_file_pdf_tu_thu_muc(
     return pdf_files
 
 
-def liet_ke_chung_thu(dll_path: str, pin: str, token_label: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Liệt kê các chứng thư và khoá trên USB Token qua PKCS#11."""
+def _safe_pkcs11_attr(obj: Any, attr: Any, default: Any = None) -> Any:
+    """
+    Đọc thuộc tính PKCS#11 an toàn, tránh dùng toán tử `attr in obj` vốn có thể phát sinh
+    AttributeTypeInvalid trên một số driver EnterSafe/Feitian (như Safe-ca_v2.dll).
+    """
+    try:
+        return obj[attr]
+    except Exception:
+        return default
+
+
+def _parse_cert_validity(der_bytes: Optional[bytes]) -> Tuple[str, bool, float]:
+    """
+    Trích xuất hạn hiệu lực (not_after) từ chứng thư X.509 DER.
+    Trả về: (chuỗi dd/mm/yyyy, is_expired, timestamp_sort).
+    """
+    if not der_bytes or crypto_x509 is None:
+        return ("", False, 0.0)
+    try:
+        cert_obj = crypto_x509.load_der_x509_certificate(der_bytes)
+        not_after = getattr(cert_obj, "not_valid_after_utc", None)
+        if not_after is None:
+            not_after = cert_obj.not_valid_after.replace(tzinfo=timezone.utc)
+        now_utc = datetime.now(timezone.utc)
+        is_expired = not_after < now_utc
+        return (not_after.strftime("%d/%m/%Y"), is_expired, not_after.timestamp())
+    except Exception:
+        return ("", False, 0.0)
+
+
+def liet_ke_chung_thu(
+    dll_path: str,
+    pin: Optional[str] = None,
+    token_label: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """
+    Liệt kê các chứng thư số trên USB Token qua PKCS#11.
+    Tự động ưu tiên sắp xếp chứng thư còn hiệu lực (hạn mới nhất) lên đầu danh sách.
+    """
     if not HAS_PKCS11:
         raise RuntimeError("Thư viện PKCS#11 chưa được cài đặt. Cần cài đặt pyhanko[pkcs11].")
 
     lib = pkcs11.lib(dll_path)
-    tokens = lib.get_tokens(token_label=token_label) if token_label else lib.get_tokens()
-    
-    cert_list = []
+    tokens = list(lib.get_tokens(token_label=token_label) if token_label else lib.get_tokens())
+
+    cert_list: List[Dict[str, Any]] = []
     for tok in tokens:
+        tok_lbl = tok.label.strip() if hasattr(tok, "label") and isinstance(tok.label, str) else str(getattr(tok, "label", "Unknown"))
         try:
-            with tok.open(user_pin=pin) as session:
-                certs = session.get_objects({Attribute.CLASS: ObjectClass.CERTIFICATE})
+            open_kwargs = {"user_pin": pin} if pin else {}
+            with tok.open(**open_kwargs) as session:
+                certs = list(session.get_objects({Attribute.CLASS: ObjectClass.CERTIFICATE}))
                 for c in certs:
-                    lbl = c[Attribute.LABEL] if Attribute.LABEL in c else "Không có nhãn"
+                    raw_lbl = _safe_pkcs11_attr(c, Attribute.LABEL, "Không có nhãn")
+                    lbl = raw_lbl.strip() if isinstance(raw_lbl, str) and raw_lbl.strip() else str(raw_lbl or "Không có nhãn")
+                    raw_id = _safe_pkcs11_attr(c, Attribute.ID, b"")
+                    id_hex = raw_id.hex() if isinstance(raw_id, (bytes, bytearray)) else ""
+                    der_val = _safe_pkcs11_attr(c, Attribute.VALUE, None)
+                    not_after_str, is_expired, sort_ts = _parse_cert_validity(der_val)
+
+                    display_lbl = lbl
+                    if not_after_str:
+                        status_txt = f"Hết hạn {not_after_str}" if is_expired else f"Còn hạn {not_after_str}"
+                        display_lbl = f"{lbl} ({status_txt})"
+
                     cert_list.append({
-                        "token_label": tok.label.strip(),
-                        "cert_label": lbl.strip() if isinstance(lbl, str) else str(lbl),
-                        "id": c[Attribute.ID].hex() if Attribute.ID in c else ""
+                        "token_label": tok_lbl,
+                        "cert_label": lbl,
+                        "display_label": display_lbl,
+                        "id": id_hex,
+                        "not_after": not_after_str,
+                        "is_expired": is_expired,
+                        "_sort_ts": sort_ts,
                     })
         except Exception as e:
             cert_list.append({
-                "token_label": tok.label.strip() if hasattr(tok, 'label') else "Unknown",
+                "token_label": tok_lbl,
                 "cert_label": f"Lỗi đọc token: {str(e)}",
-                "id": ""
+                "display_label": f"Lỗi đọc token: {str(e)}",
+                "id": "",
+                "not_after": "",
+                "is_expired": True,
+                "_sort_ts": -1.0,
             })
+
+    # Ưu tiên chứng thư hợp lệ (không lỗi, chưa hết hạn) và hạn hiệu lực mới nhất lên đầu
+    cert_list.sort(
+        key=lambda item: (
+            1 if str(item.get("cert_label", "")).startswith("Lỗi đọc token") else 0,
+            1 if item.get("is_expired") else 0,
+            -float(item.get("_sort_ts", 0.0)),
+        )
+    )
+    for item in cert_list:
+        item.pop("_sort_ts", None)
     return cert_list
 
 
@@ -273,6 +482,58 @@ def tao_signer_pfx(pfx_path: str, pfx_pass: str) -> signers.SimpleSigner:
     )
 
 
+def _thu_thap_chuoi_ca_windows(leaf_cert: Any) -> List[Any]:
+    """
+    Tự động thu thập chuỗi chứng thư CA trung gian và Root CA (VD: SAFE-CA SHA-256 2024 ->
+    Vietnam National Root CA) từ kho chứng thư Windows để nhúng trực tiếp vào chữ ký số PDF.
+    Nhờ đó khi mở PDF trên máy đối tác/khách hàng bằng Foxit/Adobe Reader luôn hiển thị hợp lệ tích xanh.
+    """
+    if leaf_cert is None or asn1_x509 is None or not hasattr(ssl, "enum_certificates"):
+        return []
+
+    pool: List[Any] = []
+    for store_name in ("CA", "ROOT"):
+        try:
+            for cert_bytes, enc, _ in ssl.enum_certificates(store_name):
+                if enc == "x509_asn":
+                    try:
+                        pool.append(asn1_x509.Certificate.load(cert_bytes))
+                    except Exception:
+                        pass
+        except Exception:
+            continue
+
+    if not pool:
+        return []
+
+    chain: List[Any] = []
+    cur = leaf_cert
+    seen = {cur.sha256}
+    for _ in range(6):
+        if cur.issuer == cur.subject:
+            break
+        issuer_matches = [c for c in pool if c.subject == cur.issuer and c.sha256 not in seen]
+        if not issuer_matches:
+            break
+        aki = getattr(cur, "authority_key_identifier", None)
+        parent = None
+        if aki:
+            for cand in issuer_matches:
+                if getattr(cand, "key_identifier", None) == aki:
+                    parent = cand
+                    break
+        if parent is None:
+            issuer_matches.sort(
+                key=lambda c: c["tbs_certificate"]["validity"]["not_after"].native,
+                reverse=True
+            )
+            parent = issuer_matches[0]
+        chain.append(parent)
+        seen.add(parent.sha256)
+        cur = parent
+    return chain
+
+
 def tao_signer_pkcs11(
     dll_path: str,
     pin: str,
@@ -280,7 +541,12 @@ def tao_signer_pkcs11(
     key_label: Optional[str] = None,
     token_label: Optional[str] = None
 ) -> PKCS11Signer:
-    """Tạo PKCS11Signer từ USB Token."""
+    """
+    Tạo PKCS11Signer từ USB Token.
+    - Tự động ghép cặp khoá riêng (Private Key) theo CKA_ID của chứng thư (tương thích SAFE-CA V2).
+    - Tự động nhúng chuỗi chứng thư CA trung gian & Root CA Quốc gia từ Windows Store để
+      chữ ký hiển thị hợp lệ pháp lý (tích xanh) trên Foxit PDF Reader & Adobe Acrobat Reader.
+    """
     if not HAS_PKCS11 or PKCS11Signer is None:
         raise RuntimeError("pyhanko[pkcs11] chưa khả dụng trên hệ thống.")
 
@@ -291,13 +557,71 @@ def tao_signer_pkcs11(
 
     token = tokens[0]
     session = token.open(user_pin=pin)
+    try:
+        # Tìm chứng thư khớp cert_label (hoặc khớp hex CKA_ID) để lấy CKA_ID ghép với Private Key
+        target = (cert_label or "").strip()
+        matched_cert_id: Optional[bytes] = None
+        matched_cert_label: Optional[str] = None
+        matched_cert_der: Optional[bytes] = None
 
-    signer = PKCS11Signer(
-        pkcs11_session=session,
-        cert_label=cert_label,
-        key_label=key_label or cert_label
-    )
-    return signer
+        certs = list(session.get_objects({Attribute.CLASS: ObjectClass.CERTIFICATE}))
+        for c in certs:
+            raw_lbl = _safe_pkcs11_attr(c, Attribute.LABEL, "")
+            c_lbl = raw_lbl.strip() if isinstance(raw_lbl, str) else ""
+            raw_id = _safe_pkcs11_attr(c, Attribute.ID, None)
+            c_id_hex = raw_id.hex() if isinstance(raw_id, (bytes, bytearray)) else ""
+
+            if target and (c_lbl == target or c_lbl.lower() == target.lower() or (c_id_hex and c_id_hex.lower() == target.lower())):
+                matched_cert_label = c_lbl or target
+                if isinstance(raw_id, (bytes, bytearray)) and len(raw_id) > 0:
+                    matched_cert_id = bytes(raw_id)
+                raw_val = _safe_pkcs11_attr(c, Attribute.VALUE, None)
+                if isinstance(raw_val, (bytes, bytearray)) and len(raw_val) > 0:
+                    matched_cert_der = bytes(raw_val)
+                break
+
+        # Thu thập chuỗi chứng thư CA trung gian + Root CA (SAFE-CA -> Vietnam National Root CA)
+        ca_chain: List[Any] = []
+        if matched_cert_der is not None and asn1_x509 is not None:
+            try:
+                leaf_asn1 = asn1_x509.Certificate.load(matched_cert_der)
+                ca_chain = _thu_thap_chuoi_ca_windows(leaf_asn1)
+            except Exception:
+                ca_chain = []
+
+        # Nếu người dùng không ép key_label riêng, kiểm tra xem Private Key có khớp CKA_ID không
+        use_id_matching = False
+        if matched_cert_id is not None and not key_label:
+            priv_by_id = list(session.get_objects({
+                Attribute.CLASS: ObjectClass.PRIVATE_KEY,
+                Attribute.ID: matched_cert_id
+            }))
+            if len(priv_by_id) == 1:
+                use_id_matching = True
+
+        if use_id_matching and matched_cert_id is not None:
+            signer = PKCS11Signer(
+                pkcs11_session=session,
+                cert_id=matched_cert_id,
+                key_id=matched_cert_id,
+                ca_chain=ca_chain or None,
+                embed_roots=True
+            )
+        else:
+            signer = PKCS11Signer(
+                pkcs11_session=session,
+                cert_label=matched_cert_label or cert_label,
+                key_label=key_label or matched_cert_label or cert_label,
+                ca_chain=ca_chain or None,
+                embed_roots=True
+            )
+        return signer
+    except Exception:
+        try:
+            session.close()
+        except Exception:
+            pass
+        raise
 
 
 def parse_box_coordinates(box_str: str) -> Tuple[int, int, int, int]:
@@ -374,6 +698,349 @@ def chuyen_doi_box_theo_trang(
     return (round(rx1, 2), round(ry1, 2), round(rx2, 2), round(ry2, 2))
 
 
+_OID_TO_FOXIT_KEY = {
+    "2.5.4.6": "C",
+    "2.5.4.8": "S",
+    "2.5.4.7": "L",
+    "2.5.4.10": "O",
+    "2.5.4.11": "OU",
+    "2.5.4.3": "CN",
+    "1.2.840.113549.1.9.1": "E",
+}
+
+DEFAULT_SIGN_REASON = "I am the author of this document"
+
+
+def _find_vietnamese_sans_font() -> Optional[Path]:
+    """Tìm font TrueType không chân hỗ trợ đầy đủ tiếng Việt Unicode trên hệ thống (ưu tiên Arial)."""
+    sys_root = Path(os.environ.get("SystemRoot", "C:" + os.sep + "Windows"))
+    candidates = [
+        sys_root / "Fonts" / "arial.ttf",
+        sys_root / "Fonts" / "segoeui.ttf",
+        sys_root / "Fonts" / "tahoma.ttf",
+        sys_root / "Fonts" / "calibri.ttf",
+        BASE_DIR / "tools" / "fonts" / "arial.ttf",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _format_dn_value(val: str) -> str:
+    """Định dạng giá trị DN theo chuẩn Foxit/Adobe (bọc ngoặc kép nếu chứa dấu phẩy)."""
+    cleaned = str(val).strip()
+    if any(ch in cleaned for ch in (",", ";", '"')):
+        escaped = cleaned.replace('"', '\\"')
+        return f'"{escaped}"'
+    return cleaned
+
+
+def _format_cert_dn_foxit(cert: Any) -> Tuple[str, str]:
+    """
+    Trích xuất Common Name (CN) và chuỗi DN chuẩn kiểu Foxit/Adobe từ chứng thư ký số:
+    Ví dụ: C=VN, S=TP Hồ Chí Minh, L="...", CN=..., OID.0.9.2342.19200300.100.1.1=..., E=...
+    """
+    if cert is None:
+        return ("", "")
+
+    cn_value = ""
+    dn_parts: List[str] = []
+
+    try:
+        # Hỗ trợ asn1crypto.x509.Certificate (chuẩn nội bộ của pyHanko)
+        if hasattr(cert, "subject") and hasattr(cert.subject, "chosen"):
+            for rdn in cert.subject.chosen:
+                for atv in rdn:
+                    oid = str(atv["type"].dotted)
+                    raw_val = atv["value"].native
+                    val_str = str(raw_val).strip() if raw_val is not None else ""
+                    if not val_str:
+                        continue
+                    key = _OID_TO_FOXIT_KEY.get(oid, f"OID.{oid}")
+                    if key == "CN" and not cn_value:
+                        cn_value = val_str
+                    dn_parts.append(f"{key}={_format_dn_value(val_str)}")
+        # Fallback cho cryptography.x509.Certificate
+        elif hasattr(cert, "subject"):
+            for attr in cert.subject:
+                oid = str(attr.oid.dotted_string)
+                val_str = str(attr.value).strip()
+                if not val_str:
+                    continue
+                key = _OID_TO_FOXIT_KEY.get(oid, f"OID.{oid}")
+                if key == "CN" and not cn_value:
+                    cn_value = val_str
+                dn_parts.append(f"{key}={_format_dn_value(val_str)}")
+    except Exception:
+        pass
+
+    return (cn_value, ", ".join(dn_parts))
+
+
+def _format_local_sign_date(dt: Optional[datetime] = None) -> str:
+    """Định dạng thời gian ký chuẩn Foxit/Adobe: YYYY.MM.DD HH:MM:SS+07'00'."""
+    now_local = dt or datetime.now().astimezone()
+    offset = now_local.utcoffset()
+    if offset is None:
+        tz_str = "+00'00'"
+    else:
+        total_minutes = int(round(offset.total_seconds() / 60))
+        sign = "+" if total_minutes >= 0 else "-"
+        abs_min = abs(total_minutes)
+        hh, mm = divmod(abs_min, 60)
+        tz_str = f"{sign}{hh:02d}'{mm:02d}'"
+    return now_local.strftime("%Y.%m.%d %H:%M:%S") + tz_str
+
+
+def _split_long_token(token: str, font_obj: Any, fontsize: float, max_width: float) -> List[str]:
+    """Tách chuỗi quá dài (như OID.0.9.2342...=MST:... hoặc email) sao cho vừa khít max_width."""
+    if font_obj.text_length(token, fontsize=fontsize) <= max_width:
+        return [token]
+
+    # Ưu tiên tách tại các ký tự ngắt tự nhiên (=, @, ,, ", :) trước khi cắt từng ký tự
+    pieces: List[str] = []
+    buf = ""
+    for ch in token:
+        buf += ch
+        if ch in ("=", "@", ",", '"', ":", "/"):
+            pieces.append(buf)
+            buf = ""
+    if buf:
+        pieces.append(buf)
+
+    lines: List[str] = []
+    cur = ""
+    for piece in pieces:
+        if font_obj.text_length(cur + piece, fontsize=fontsize) <= max_width:
+            cur += piece
+        else:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            if font_obj.text_length(piece, fontsize=fontsize) <= max_width:
+                cur = piece
+            else:
+                # Nếu một mảnh đơn vẫn dài hơn cột, cắt theo từng ký tự
+                for ch in piece:
+                    if cur and font_obj.text_length(cur + ch, fontsize=fontsize) > max_width:
+                        lines.append(cur)
+                        cur = ch
+                    else:
+                        cur += ch
+    if cur:
+        lines.append(cur)
+    return lines or [token]
+
+
+def _wrap_text_to_width(
+    text: str,
+    font_obj: Any,
+    fontsize: float,
+    max_width: float,
+    allow_mid_word: bool = True
+) -> List[str]:
+    """Ngắt dòng thông minh theo bề rộng thực tế của font (point)."""
+    if not text:
+        return [""]
+    words = text.split(" ")
+    lines: List[str] = []
+    cur = ""
+
+    for word in words:
+        candidate = f"{cur} {word}" if cur else word
+        if font_obj.text_length(candidate, fontsize=fontsize) <= max_width:
+            cur = candidate
+            continue
+
+        if cur:
+            lines.append(cur)
+            cur = ""
+
+        if font_obj.text_length(word, fontsize=fontsize) <= max_width:
+            cur = word
+        elif allow_mid_word:
+            parts = _split_long_token(word, font_obj, fontsize, max_width)
+            lines.extend(parts[:-1])
+            cur = parts[-1]
+        else:
+            # Không cắt giữa từ (dùng cho cột trái tên công ty)
+            return []
+
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def _fit_paragraphs_to_box(
+    paragraphs: List[str],
+    font_obj: Any,
+    col_w: float,
+    col_h: float,
+    min_fs: float,
+    max_fs: float,
+    line_height_ratio: float = 1.18,
+    allow_mid_word: bool = True
+) -> Tuple[float, List[str]]:
+    """Tìm cỡ chữ lớn nhất giúp toàn bộ các đoạn văn vừa khít vào vùng (col_w × col_h)."""
+    best_fs = min_fs
+    best_lines: List[str] = []
+
+    lo, hi = min_fs, max_fs
+    for _ in range(22):
+        mid = (lo + hi) / 2.0
+        all_lines: List[str] = []
+        valid = True
+        for para in paragraphs:
+            wrapped = _wrap_text_to_width(para, font_obj, mid, col_w, allow_mid_word=allow_mid_word)
+            if not wrapped:
+                valid = False
+                break
+            all_lines.extend(wrapped)
+        total_h = len(all_lines) * (mid * line_height_ratio)
+        if valid and total_h <= col_h:
+            best_fs = mid
+            best_lines = all_lines
+            lo = mid
+        else:
+            hi = mid
+
+    if not best_lines:
+        for para in paragraphs:
+            best_lines.extend(_wrap_text_to_width(para, font_obj, min_fs, col_w, allow_mid_word=True))
+    return (best_fs, best_lines)
+
+
+def _tao_pdf_khung_chu_ky_2_cot(
+    signer: Any,
+    box_w: float,
+    box_h: float,
+    reason: str,
+    location: str,
+    sign_time: Optional[datetime] = None
+) -> Optional[Path]:
+    """
+    Tạo tệp PDF vector 1 trang cho khung chữ ký số 2 cột kiểu Foxit/Adobe (hỗ trợ 100% tiếng Việt Unicode):
+    - Cột trái (~44%): Tên đơn vị (CN) cỡ lớn, canh giữa ngang & dọc.
+    - Cột phải (~53%): Digitally signed by, DN đầy đủ, Reason, Location, Date.
+    Nền trong suốt, không viền khung.
+    """
+    if fitz is None:
+        return None
+
+    cert = getattr(signer, "signing_cert", None)
+    cn_name, dn_str = _format_cert_dn_foxit(cert)
+    if not cn_name:
+        cn_name = "CHỮ KÝ SỐ"
+
+    date_str = _format_local_sign_date(sign_time)
+    reason_line = f"Reason: {reason}" if reason else "Reason:"
+    location_line = f"Location: {location}" if location else "Location:"
+
+    right_paragraphs = [f"Digitally signed by {cn_name}"]
+    if dn_str:
+        right_paragraphs.append(f"DN: {dn_str}")
+    right_paragraphs.extend([
+        reason_line,
+        location_line,
+        f"Date: {date_str}",
+    ])
+
+    w = max(60.0, float(box_w))
+    h = max(30.0, float(box_h))
+
+    font_path = _find_vietnamese_sans_font()
+    font_name = "kttsans"
+    font_file_str = str(font_path) if font_path else None
+    font_obj = fitz.Font(fontfile=font_file_str) if font_file_str else fitz.Font("helv")
+
+    pad_x = max(1.5, w * 0.015)
+    pad_y = max(1.5, h * 0.025)
+    gap_x = max(3.0, w * 0.03)
+    usable_w = w - 2 * pad_x
+    usable_h = h - 2 * pad_y
+
+    left_w = (usable_w - gap_x) * 0.44
+    right_w = usable_w - gap_x - left_w
+    left_x = pad_x
+    right_x = pad_x + left_w + gap_x
+
+    # 1. Tính cỡ chữ tối ưu cho cột trái (Tên công ty)
+    left_lh = 1.15
+    left_fs, left_lines = _fit_paragraphs_to_box(
+        [cn_name],
+        font_obj,
+        col_w=left_w,
+        col_h=usable_h,
+        min_fs=4.5,
+        max_fs=max(7.0, min(usable_h * 0.32, left_w * 0.34)),
+        line_height_ratio=left_lh,
+        allow_mid_word=False
+    )
+
+    # 2. Tính cỡ chữ tối ưu cho cột phải (Chi tiết chứng thư)
+    right_lh = 1.18
+    right_fs, right_lines = _fit_paragraphs_to_box(
+        right_paragraphs,
+        font_obj,
+        col_w=right_w,
+        col_h=usable_h,
+        min_fs=2.4,
+        max_fs=max(4.0, min(left_fs * 0.58, usable_h / 10.0)),
+        line_height_ratio=right_lh,
+        allow_mid_word=True
+    )
+
+    doc = fitz.open()
+    page = doc.new_page(width=w, height=h)
+    if font_file_str:
+        page.insert_font(fontname=font_name, fontfile=font_file_str)
+    else:
+        font_name = "helv"
+
+    # Vẽ cột trái (canh giữa ngang & dọc)
+    left_step = left_fs * left_lh
+    left_total_h = len(left_lines) * left_step
+    left_start_y = pad_y + max(0.0, (usable_h - left_total_h) / 2.0) + left_fs * 0.85
+    for idx, line in enumerate(left_lines):
+        line_w = font_obj.text_length(line, fontsize=left_fs)
+        x_pos = left_x + max(0.0, (left_w - line_w) / 2.0)
+        y_pos = left_start_y + idx * left_step
+        page.insert_text(
+            (x_pos, y_pos),
+            line,
+            fontsize=left_fs,
+            fontname=font_name,
+            color=(0, 0, 0)
+        )
+
+    # Vẽ cột phải (canh trái, căn giữa theo chiều dọc)
+    right_step = right_fs * right_lh
+    right_total_h = len(right_lines) * right_step
+    right_start_y = pad_y + max(0.0, (usable_h - right_total_h) / 2.0) + right_fs * 0.85
+    for idx, line in enumerate(right_lines):
+        y_pos = right_start_y + idx * right_step
+        page.insert_text(
+            (right_x, y_pos),
+            line,
+            fontsize=right_fs,
+            fontname=font_name,
+            color=(0, 0, 0)
+        )
+
+    try:
+        doc.subset_fonts()
+    except Exception:
+        pass
+
+    tmp_fd, tmp_path_str = tempfile.mkstemp(prefix="ktt_sig_stamp_", suffix=".pdf")
+    os.close(tmp_fd)
+    tmp_path = Path(tmp_path_str)
+    doc.save(str(tmp_path), garbage=3, deflate=True)
+    doc.close()
+    return tmp_path
+
+
 def ky_mot_file(
     input_file: Path,
     output_file: Path,
@@ -386,16 +1053,47 @@ def ky_mot_file(
 ) -> None:
     """
     Ký số 1 trang chỉ định (mặc định page 0) trong file PDF bằng incremental update.
+    Hiển thị khung chữ ký số 2 cột kiểu Foxit/Adobe đầy đủ thông tin chứng thư (hỗ trợ tiếng Việt Unicode).
     Tự động chuẩn hóa toạ độ vùng ký cho trang khổ lớn (A3, A2, A1, A0), trang xoay 90°/180°/270° và CropBox lệch gốc.
     """
     output_file.parent.mkdir(parents=True, exist_ok=True)
     temp_out = output_file.with_suffix(".tmp.pdf")
     raw_box = chuyen_doi_box_theo_trang(input_file, page_index, box)
+    effective_reason = DEFAULT_SIGN_REASON if reason is None else reason
+    effective_location = "" if location is None else location
+
+    stamp_pdf_path: Optional[Path] = None
     try:
+        x1, y1, x2, y2 = raw_box
+        stamp_w = max(60.0, abs(x2 - x1))
+        stamp_h = max(30.0, abs(y2 - y1))
+        stamp_style = None
+
+        try:
+            stamp_pdf_path = _tao_pdf_khung_chu_ky_2_cot(
+                signer=signer,
+                box_w=stamp_w,
+                box_h=stamp_h,
+                reason=effective_reason,
+                location=effective_location
+            )
+            if stamp_pdf_path and stamp_pdf_path.exists():
+                stamp_style = StaticStampStyle.from_pdf_file(
+                    str(stamp_pdf_path),
+                    border_width=0,
+                    background_opacity=1.0,
+                    background_layout=pyhanko_layout.SimpleBoxLayoutRule(
+                        x_align=pyhanko_layout.AxisAlignment.ALIGN_MID,
+                        y_align=pyhanko_layout.AxisAlignment.ALIGN_MID,
+                        margins=pyhanko_layout.Margins.uniform(0),
+                    ),
+                )
+        except Exception:
+            stamp_style = None
+
         with open(input_file, "rb") as inf:
             w = IncrementalPdfFileWriter(inf, strict=False)
 
-            x1, y1, x2, y2 = raw_box
             field_name = f"{field_prefix}_P{page_index + 1}"
             sig_field_spec = SigFieldSpec(
                 sig_field_name=field_name,
@@ -405,18 +1103,19 @@ def ky_mot_file(
 
             meta = PdfSignatureMetadata(
                 field_name=field_name,
-                reason=reason or "Xác nhận chứng từ",
-                location=location or "Công ty TNHH Kiên Thành Tín"
+                reason=effective_reason,
+                location=effective_location or None
+            )
+
+            pdf_signer = signers.PdfSigner(
+                signature_meta=meta,
+                signer=signer,
+                stamp_style=stamp_style,
+                new_field_spec=sig_field_spec
             )
 
             with open(temp_out, "wb") as outf:
-                signers.sign_pdf(
-                    pdf_out=w,
-                    signature_meta=meta,
-                    signer=signer,
-                    new_field_spec=sig_field_spec,
-                    output=outf
-                )
+                pdf_signer.sign_pdf(w, output=outf)
 
         if temp_out.exists():
             if output_file.exists():
@@ -430,6 +1129,12 @@ def ky_mot_file(
             except OSError:
                 pass
         raise exc
+    finally:
+        if stamp_pdf_path is not None and stamp_pdf_path.exists():
+            try:
+                stamp_pdf_path.unlink()
+            except OSError:
+                pass
 
 
 def ky_file_nhieu_trang(
@@ -446,25 +1151,13 @@ def ky_file_nhieu_trang(
     - pages_target="all": Ký toàn bộ từng trang trong file (ký nháy / đóng dấu tất cả các trang).
     - pages_target="last": Chỉ ký trang cuối cùng.
     - pages_target="first": Chỉ ký trang đầu tiên.
+    - pages_target="1, 10" hoặc "1-2" hoặc "1-3, 8-10": Ký đúng các trang/khoảng trang chỉ định (1-based).
     - pages_target=[0, 2, ...]: Ký các trang cụ thể theo danh sách index (0-based).
     Trả về số lượng trang đã được ký trong file.
     """
     reader = PdfReader(str(input_file))
     total_pages = len(reader.pages)
-
-    if pages_target == "all":
-        pages_to_sign = list(range(total_pages))
-    elif pages_target == "last":
-        pages_to_sign = [total_pages - 1]
-    elif pages_target == "first":
-        pages_to_sign = [0]
-    elif isinstance(pages_target, list):
-        pages_to_sign = [p for p in pages_target if 0 <= p < total_pages]
-    else:
-        pages_to_sign = [total_pages - 1]
-
-    if not pages_to_sign:
-        pages_to_sign = [0]
+    pages_to_sign = parse_page_selection(pages_target, total_pages)
 
     # Thực hiện ký liên tiếp từng trang qua incremental updates
     output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -615,11 +1308,12 @@ def thuc_hien_ky_hang_loat(
     limit: int = 0,
     reason: Optional[str] = None,
     location: Optional[str] = None,
-    progress_callback: Optional[Callable[[int, int, str, str], None]] = None
+    progress_callback: Optional[Callable[[int, int, str, str], None]] = None,
+    selected_pages: Optional[Union[str, List[int]]] = None
 ) -> Dict[str, Any]:
     """
     Quy trình MISA:
-    1. Tách trang PDF thành các file đơn lẻ.
+    1. Tách trang PDF thành các file đơn lẻ (hỗ trợ lọc selected_pages như '1-2' hoặc '1, 10').
     2. Bắt số chứng từ để đặt tên file.
     3. Ký từng file theo vùng box.
     4. Ghi log CSV (UTF-8-BOM).
@@ -630,7 +1324,13 @@ def thuc_hien_ky_hang_loat(
     log_csv_path = out_dir / "log_ky_so.csv"
     file_exists = log_csv_path.exists()
 
-    extracted = tach_trang_pdf(input_pdf, pages_dir, name_regex=name_regex, limit=limit)
+    extracted = tach_trang_pdf(
+        input_pdf,
+        pages_dir,
+        name_regex=name_regex,
+        limit=limit,
+        selected_pages=selected_pages
+    )
     total_files = len(extracted)
 
     success_count = 0
@@ -642,7 +1342,7 @@ def thuc_hien_ky_hang_loat(
         if not file_exists:
             writer.writerow(["thoi_gian", "trang", "file", "so_chung_tu", "ket_qua", "ghi_chu"])
 
-        for page_num, page_path, doc_no in extracted:
+        for step_idx, (page_num, page_path, doc_no) in enumerate(extracted, 1):
             signed_filename = page_path.name
             signed_filepath = out_dir / signed_filename
             timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -650,7 +1350,7 @@ def thuc_hien_ky_hang_loat(
             if signed_filepath.exists():
                 skipped_count += 1
                 if progress_callback:
-                    progress_callback(page_num, total_files, signed_filename, "SKIPPED")
+                    progress_callback(step_idx, total_files, signed_filename, "SKIPPED")
                 writer.writerow([timestamp_str, page_num, signed_filename, doc_no, "SKIPPED", "File đã tồn tại"])
                 csv_file.flush()
                 continue
@@ -666,13 +1366,13 @@ def thuc_hien_ky_hang_loat(
                 )
                 success_count += 1
                 if progress_callback:
-                    progress_callback(page_num, total_files, signed_filename, "OK")
+                    progress_callback(step_idx, total_files, signed_filename, "OK")
                 writer.writerow([timestamp_str, page_num, signed_filename, doc_no, "OK", "Ký số thành công"])
             except Exception as e:
                 fail_count += 1
                 note = str(e)
                 if progress_callback:
-                    progress_callback(page_num, total_files, signed_filename, f"ERROR: {note}")
+                    progress_callback(step_idx, total_files, signed_filename, f"ERROR: {note}")
                 writer.writerow([timestamp_str, page_num, signed_filename, doc_no, "LOI", note])
 
             csv_file.flush()
