@@ -768,19 +768,19 @@
         <div class="form-group">
           <label for="workflowType">Nghiệp vụ ký:</label>
           <select id="workflowType" class="form-control">
-            <option value="split_misa">🏢 Tách từng trang theo số chứng từ (MISA)</option>
+            <option value="multi_pages" selected>📄 Ký nhiều trang trong cùng 1 file PDF (Giữ nguyên 1 file)</option>
             <option value="batch_files">📑 Ký hàng loạt nhiều file / thư mục PDF</option>
-            <option value="multi_pages">📄 Ký nhiều trang trong cùng 1 file PDF</option>
+            <option value="split_misa">🏢 Tách từng trang thành nhiều file lẻ (MISA)</option>
           </select>
         </div>
 
-        <div id="pageTargetGroup" class="form-group is-hidden">
+        <div id="pageTargetGroup" class="form-group">
           <label for="pagesTarget">Trang cần ký trong mỗi file:</label>
           <select id="pagesTarget" class="form-control">
-            <option value="last">Chỉ trang cuối cùng (Hợp đồng / Văn bản)</option>
-            <option value="all">Tất cả các trang (Ký nháy / Đóng dấu từng trang)</option>
-            <option value="first">Chỉ trang đầu tiên</option>
+            <option value="all" selected>Tất cả các trang (Ký nháy / Đóng dấu từng trang)</option>
             <option value="custom">✏️ Chọn trang tùy chỉnh (VD: 1, 10 hoặc 1-2)</option>
+            <option value="last">Chỉ trang cuối cùng (Hợp đồng / Văn bản)</option>
+            <option value="first">Chỉ trang đầu tiên</option>
           </select>
           <div id="customPagesGroup" class="is-hidden" style="margin-top: 8px;">
             <input type="text" id="customPagesInput" class="form-control" placeholder="Nhập số trang hoặc khoảng trang: VD 1, 2 hoặc 1-2 hoặc 1, 10">
@@ -840,7 +840,7 @@
         </div>
 
         <!-- Regex Số chứng từ (MISA) -->
-        <div id="regexGroup" class="form-group">
+        <div id="regexGroup" class="form-group is-hidden">
           <label for="nameRegex">Mẫu nhận dạng Số chứng từ (Regex):</label>
           <input type="text" id="nameRegex" class="form-control" value="Số[: ]+(\S+)">
           <div class="chips-group">
@@ -1183,7 +1183,7 @@
         pdfFileName.textContent = `📁 Thư mục (${res.count} file PDF · ${formatSize(res.total_size || 0)})`;
         pdfFileMeta.textContent = res.folder_path;
         pdfFileMeta.title = res.folder_path;
-        if (workflowType.value === 'split_misa') {
+        if (workflowType.value !== 'batch_files') {
           workflowType.value = 'batch_files';
           workflowType.dispatchEvent(new Event('change'));
         }
@@ -1195,7 +1195,7 @@
         pdfFileName.textContent = `📑 Đã chọn ${res.count} file PDF (${formatSize(res.total_size || 0)})`;
         pdfFileMeta.textContent = `File mẫu: ${res.first_name} (${res.first_pages} trang)`;
         pdfFileMeta.title = res.first_name;
-        if (workflowType.value === 'split_misa') {
+        if (workflowType.value !== 'batch_files') {
           workflowType.value = 'batch_files';
           workflowType.dispatchEvent(new Event('change'));
         }
