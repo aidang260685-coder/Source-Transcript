@@ -58,6 +58,9 @@ from ky_so_tung_trang import (
     thuc_hien_ky_hang_loat,
     ky_file_nhieu_trang,
     ky_danh_sach_nhieu_file,
+    phan_tich_don_hang_trong_pdf,
+    ky_don_hang_trong_cung_file,
+    tach_va_ky_theo_don_hang,
     HAS_PKCS11
 )
 
@@ -423,6 +426,25 @@ class SignerJsApi:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def scan_pdf_orders(
+        self,
+        pdf_path: str,
+        anchor_keywords: str = "",
+        doc_no_regex: str = ""
+    ) -> Dict[str, Any]:
+        """Quét trước danh sách đơn hàng (1 trang & nhiều trang) trong 1 file PDF gộp."""
+        if not pdf_path:
+            return {"success": False, "error": "Chưa chọn file PDF để quét đơn hàng."}
+        try:
+            res = phan_tich_don_hang_trong_pdf(
+                input_pdf=Path(pdf_path),
+                anchor_keywords=anchor_keywords or None,
+                doc_no_regex=doc_no_regex or None
+            )
+            return {"success": True, **res}
+        except Exception as e:
+            return {"success": False, "error": f"Lỗi quét đơn hàng: {str(e)}"}
+
     def start_signing(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Thực thi tiến trình ký số lô theo chế độ người dùng lựa chọn."""
         file_paths = [Path(p) for p in payload.get("file_paths", [])]
@@ -512,7 +534,35 @@ class SignerJsApi:
                     pass
 
         try:
-            if workflow == "batch_files":
+            if workflow == "orders_same_file":
+                target_f = file_paths[0]
+                out_f = self.output_dir / target_f.name
+                stats = ky_don_hang_trong_cung_file(
+                    input_pdf=target_f,
+                    output_file=out_f,
+                    signer=signer,
+                    box=box,
+                    anchor_keywords=(payload.get("order_anchor_keywords") or "").strip() or None,
+                    doc_no_regex=(payload.get("order_doc_regex") or "").strip() or None,
+                    use_anchor_pos=bool(payload.get("use_anchor_pos", True)),
+                    anchor_offset_pts=float(payload.get("anchor_offset_pts", 65.0) or 0.0),
+                    progress_callback=progress_cb
+                )
+            elif workflow == "orders_split":
+                target_f = file_paths[0]
+                stats = tach_va_ky_theo_don_hang(
+                    input_pdf=target_f,
+                    out_dir=self.output_dir,
+                    orders_dir=self.pages_dir,
+                    signer=signer,
+                    box=box,
+                    anchor_keywords=(payload.get("order_anchor_keywords") or "").strip() or None,
+                    doc_no_regex=(payload.get("order_doc_regex") or "").strip() or None,
+                    use_anchor_pos=bool(payload.get("use_anchor_pos", True)),
+                    anchor_offset_pts=float(payload.get("anchor_offset_pts", 65.0) or 0.0),
+                    progress_callback=progress_cb
+                )
+            elif workflow == "batch_files":
                 stats = ky_danh_sach_nhieu_file(
                     file_paths=file_paths,
                     out_dir=self.output_dir,

@@ -23,6 +23,7 @@ import struct
 import getpass
 import argparse
 import tempfile
+import unicodedata
 from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime, timezone
@@ -1384,6 +1385,579 @@ def thuc_hien_ky_hang_loat(
         "skipped": skipped_count,
         "log_path": str(log_csv_path),
         "output_dir": str(out_dir)
+    }
+
+
+DEFAULT_ORDER_ANCHOR_KEYWORDS = [
+    "Đại diện bên giao",
+    "Điều phối",
+    "Người giao hàng",
+    "Đại diện bên bán",
+    "Người lập phiếu",
+]
+
+DEFAULT_ORDER_HEADER_KEYWORDS = [
+    "PHIẾU GIAO HÀNG",
+    "PHIẾU XUẤT KHO",
+    "ĐƠN ĐẶT HÀNG",
+    "BIÊN BẢN GIAO NHẬN",
+]
+
+DEFAULT_ORDER_DOC_REGEX = r"(?:S[ốo]\s*PXK?|S[ốo]\s*CT|Tham\s*chi[ếe]u|M[ãa]\s*[đd][ơo]n)[:\s]+([A-Za-z0-9\-_/]+)"
+
+
+def _bo_dau_tieng_viet(text: str) -> str:
+    """Chuẩn hoá chuỗi về chữ thường không dấu, gom khoảng trắng để so khớp linh hoạt trên PDF."""
+    if not text:
+        return ""
+    replaced = text.replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", replaced)
+    stripped = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", stripped).strip().lower()
+
+
+def _parse_keyword_list(raw: Optional[Union[str, List[str]]], fallback: List[str]) -> List[str]:
+    """Chuyển chuỗi từ khóa phân tách bởi dấu phẩy/chấm phẩy thành danh sách sạch."""
+    if raw is None:
+        return list(fallback)
+    if isinstance(raw, list):
+        cleaned = [str(x).strip() for x in raw if str(x).strip()]
+        return cleaned or list(fallback)
+    cleaned = [p.strip() for p in re.split(r"[,;\n]+", str(raw)) if p.strip()]
+    return cleaned or list(fallback)
+
+
+def _trich_xuat_so_chung_tu(page_text: str, doc_no_regex: str) -> str:
+    """Bắt số chứng từ / mã đơn hàng từ text trang theo regex (hỗ trợ nhiều nhóm capture)."""
+    if not page_text or not doc_no_regex:
+        return ""
+    try:
+        match = re.search(doc_no_regex, page_text, re.MULTILINE | re.IGNORECASE)
+        if not match:
+            return ""
+        if match.groups():
+            for grp in match.groups():
+                if grp and str(grp).strip():
+                    return sanitize_filename(str(grp))
+        return sanitize_filename(match.group(0))
+    except re.error:
+        return ""
+
+
+def _tim_vi_tri_cum_tu_tren_trang(
+    page: Any,
+    anchor_keywords: List[str]
+) -> Optional[Dict[str, Any]]:
+    """
+    Tìm vị trí khối chữ ký kết thúc đơn hàng (VD: 'Đại diện bên giao', 'Điều phối', 'Người giao hàng')
+    trên 1 trang PDF (PyMuPDF).
+    - Tự động loại trừ dòng khai báo đầu phiếu như 'Đại diện bên giao:   Chức vụ:'.
+    - Tách chính xác bounding box bên bán nếu cùng dòng có cả 'Đại diện bên giao' và 'Đại diện bên nhận'.
+    - Ưu tiên tuyệt đối cụm có dòng '(Ký, họ tên)' nằm ngay bên dưới hoặc nằm ở phần dưới cùng trang.
+    """
+    page_dict = page.get_text("dict")
+    all_lines: List[Dict[str, Any]] = []
+    for blk in page_dict.get("blocks", []):
+        if blk.get("type", 0) != 0:
+            continue
+        for ln in blk.get("lines", []):
+            spans = ln.get("spans", [])
+            line_text = "".join(sp.get("text", "") for sp in spans).strip()
+            if not line_text:
+                continue
+            all_lines.append({
+                "text": line_text,
+                "norm": _bo_dau_tieng_viet(line_text),
+                "bbox": ln.get("bbox", (0.0, 0.0, 0.0, 0.0)),
+                "spans": spans,
+            })
+
+    if not all_lines:
+        return None
+
+    kw_pairs = [(kw, _bo_dau_tieng_viet(kw)) for kw in anchor_keywords if kw.strip()]
+    candidates: List[Dict[str, Any]] = []
+
+    for ln in all_lines:
+        ln_norm = ln["norm"]
+        for kw_orig, kw_norm in kw_pairs:
+            if not kw_norm or kw_norm not in ln_norm:
+                continue
+
+            # Kiểm tra loại trừ dòng khai báo thông tin đầu phiếu (có ':' ngay sau từ khoá hoặc có 'chuc vu')
+            idx_in_line = ln_norm.find(kw_norm)
+            after_kw = ln_norm[idx_in_line + len(kw_norm):].lstrip()
+            if after_kw.startswith(":") or "chuc vu" in ln_norm or "so dien thoai" in ln_norm:
+                continue
+
+            # Xác định bbox chính xác của cụm từ khóa (tránh gom cả cột 'Đại diện bên nhận' bên phải)
+            rect_tuple: Optional[Tuple[float, float, float, float]] = None
+
+            # 1. Thử tìm trong từng span riêng lẻ
+            for sp in ln["spans"]:
+                sp_text = sp.get("text", "")
+                sp_norm = _bo_dau_tieng_viet(sp_text)
+                if kw_norm in sp_norm:
+                    sb = sp.get("bbox", ln["bbox"])
+                    if len(sp_norm) > len(kw_norm) + 8 and len(sp_text) > 0:
+                        # Span rộng chứa nhiều cột -> cắt ước lượng theo tỷ lệ ký tự
+                        pos = sp_norm.find(kw_norm)
+                        sw = max(1.0, float(sb[2]) - float(sb[0]))
+                        rx0 = float(sb[0]) + sw * (pos / max(1, len(sp_norm)))
+                        rx1 = float(sb[0]) + sw * ((pos + len(kw_norm)) / max(1, len(sp_norm)))
+                        rect_tuple = (rx0, float(sb[1]), rx1, float(sb[3]))
+                    else:
+                        rect_tuple = (float(sb[0]), float(sb[1]), float(sb[2]), float(sb[3]))
+                    break
+
+            # 2. Fallback: dùng page.search_for cho từ khóa gốc gần tọa độ y của dòng
+            if rect_tuple is None:
+                lb = ln["bbox"]
+                try:
+                    hits = page.search_for(kw_orig)
+                    near_hits = [r for r in hits if abs(float(r.y0) - float(lb[1])) <= 12.0]
+                    if near_hits:
+                        r0 = near_hits[0]
+                        rect_tuple = (float(r0.x0), float(r0.y0), float(r0.x1), float(r0.y1))
+                except Exception:
+                    pass
+
+            if rect_tuple is None:
+                lb = ln["bbox"]
+                rect_tuple = (float(lb[0]), float(lb[1]), float(lb[2]), float(lb[3]))
+
+            # Kiểm tra có dòng '(Ký, họ tên)' / '(Ký, ghi rõ họ tên)' nằm ngay dưới cụm chữ ký không
+            has_ky_below = False
+            rx0, ry0, rx1, ry1 = rect_tuple
+            rcx = (rx0 + rx1) / 2.0
+            for other in all_lines:
+                ob = other["bbox"]
+                dy = float(ob[1]) - ry1
+                if -2.0 <= dy <= 35.0:
+                    onorm = other["norm"]
+                    if "ky," in onorm or "ky va" in onorm or "ho ten" in onorm or "(ky" in onorm:
+                        ocx = (float(ob[0]) + float(ob[2])) / 2.0
+                        if abs(ocx - rcx) <= 130.0 or (float(ob[0]) <= rx1 + 40 and float(ob[2]) >= rx0 - 40):
+                            has_ky_below = True
+                            break
+
+            candidates.append({
+                "keyword": kw_orig,
+                "rect_fitz": (round(rx0, 2), round(ry0, 2), round(rx1, 2), round(ry1, 2)),
+                "has_ky_below": has_ky_below,
+                "y_pos": ry1,
+                "kw_priority": anchor_keywords.index(kw_orig) if kw_orig in anchor_keywords else 99,
+            })
+            break
+
+    if not candidates:
+        return None
+
+    # Ưu tiên: (1) có '(Ký, họ tên)' bên dưới, (2) nằm thấp hơn trên trang, (3) thứ tự ưu tiên từ khóa
+    candidates.sort(key=lambda c: (0 if c["has_ky_below"] else 1, -c["y_pos"], c["kw_priority"]))
+    return candidates[0]
+
+
+def phan_tich_don_hang_trong_pdf(
+    input_pdf: Path,
+    anchor_keywords: Optional[Union[str, List[str]]] = None,
+    doc_no_regex: Optional[str] = None,
+    header_keywords: Optional[Union[str, List[str]]] = None
+) -> Dict[str, Any]:
+    """
+    Quét toàn bộ file PDF gộp nhiều đơn hàng (xen kẽ đơn 1 trang và đơn nhiều trang) để:
+    1. Gom nhóm chính xác các trang thuộc cùng 1 đơn hàng.
+    2. Xác định trang cuối (trang chứa cụm chữ ký kết thúc) và tọa độ cụm chữ ký bên bán của từng đơn.
+    3. Phát hiện các trang ảnh scan chưa có lớp text để cảnh báo người dùng.
+    """
+    if fitz is None:
+        raise RuntimeError("Thiếu thư viện PyMuPDF (fitz) để phân tích đơn hàng nhiều trang.")
+
+    anchors = _parse_keyword_list(anchor_keywords, DEFAULT_ORDER_ANCHOR_KEYWORDS)
+    headers = _parse_keyword_list(header_keywords, DEFAULT_ORDER_HEADER_KEYWORDS)
+    headers_norm = [_bo_dau_tieng_viet(h) for h in headers]
+    effective_regex = (doc_no_regex or "").strip() or DEFAULT_ORDER_DOC_REGEX
+
+    doc = fitz.open(str(input_pdf))
+    try:
+        total_pages = len(doc)
+        if total_pages == 0:
+            raise ValueError("File PDF không có trang nào.")
+
+        page_infos: List[Dict[str, Any]] = []
+        scanned_pages: List[int] = []
+
+        for idx in range(total_pages):
+            page = doc.load_page(idx)
+            rect = page.rect
+            raw_text = page.get_text("text") or ""
+            text_clean = raw_text.strip()
+            is_scanned = len(text_clean) < 15
+            if is_scanned:
+                scanned_pages.append(idx + 1)
+
+            norm_text = _bo_dau_tieng_viet(text_clean)
+            doc_no = _trich_xuat_so_chung_tu(text_clean, effective_regex)
+            has_header = any(h and h in norm_text for h in headers_norm)
+            anchor_match = _tim_vi_tri_cum_tu_tren_trang(page, anchors) if not is_scanned else None
+
+            page_infos.append({
+                "page_idx": idx,
+                "page_num": idx + 1,
+                "is_scanned": is_scanned,
+                "doc_no": doc_no,
+                "has_header": has_header,
+                "anchor_match": anchor_match,
+                "width_pts": round(float(rect.width), 2),
+                "height_pts": round(float(rect.height), 2),
+            })
+
+        # State machine gom nhóm đơn hàng (hỗ trợ đơn 1 trang và đơn nhiều trang trên cùng 1 file)
+        orders: List[Dict[str, Any]] = []
+        cur: Optional[Dict[str, Any]] = None
+
+        for info in page_infos:
+            start_new_order = False
+            if cur is None:
+                start_new_order = True
+            elif cur["anchor_found"]:
+                # Trang trước đã có cụm chữ ký kết thúc đơn -> trang này mở đơn mới
+                start_new_order = True
+            elif info["doc_no"] and cur["doc_no"] and info["doc_no"].lower() != cur["doc_no"].lower():
+                # Đổi mã đơn hàng (Số PX mới) -> mở đơn mới
+                start_new_order = True
+            elif info["has_header"] and not (info["doc_no"] and cur["doc_no"] and info["doc_no"].lower() == cur["doc_no"].lower()):
+                # Xuất hiện tiêu đề đơn hàng mới mà không trùng Số PX cũ -> mở đơn mới
+                start_new_order = True
+
+            if start_new_order:
+                cur = {
+                    "order_index": len(orders) + 1,
+                    "doc_no": info["doc_no"],
+                    "pages": [info["page_idx"]],
+                    "sign_page": info["page_idx"],
+                    "anchor_found": False,
+                    "anchor_keyword": "",
+                    "anchor_rect_fitz": None,
+                    "page_width_pts": info["width_pts"],
+                    "page_height_pts": info["height_pts"],
+                    "is_scanned": info["is_scanned"],
+                }
+                orders.append(cur)
+            else:
+                assert cur is not None
+                cur["pages"].append(info["page_idx"])
+                if not cur["doc_no"] and info["doc_no"]:
+                    cur["doc_no"] = info["doc_no"]
+                cur["sign_page"] = info["page_idx"]
+                cur["page_width_pts"] = info["width_pts"]
+                cur["page_height_pts"] = info["height_pts"]
+                cur["is_scanned"] = cur["is_scanned"] or info["is_scanned"]
+
+            if info["anchor_match"] is not None:
+                cur["anchor_found"] = True
+                cur["anchor_keyword"] = info["anchor_match"]["keyword"]
+                cur["anchor_rect_fitz"] = info["anchor_match"]["rect_fitz"]
+                cur["sign_page"] = info["page_idx"]
+                cur["page_width_pts"] = info["width_pts"]
+                cur["page_height_pts"] = info["height_pts"]
+
+        # Bổ sung nhãn hiển thị thân thiện cho từng đơn hàng
+        for od in orders:
+            p_start = od["pages"][0] + 1
+            p_end = od["pages"][-1] + 1
+            p_cnt = len(od["pages"])
+            if p_cnt == 1:
+                od["page_range_label"] = f"Trang {p_start}"
+            else:
+                od["page_range_label"] = f"Trang {p_start}–{p_end} ({p_cnt} trang)"
+            od["sign_page_num"] = od["sign_page"] + 1
+
+        return {
+            "total_pages": total_pages,
+            "order_count": len(orders),
+            "orders": orders,
+            "scanned_pages": scanned_pages,
+            "anchors_used": anchors,
+        }
+    finally:
+        doc.close()
+
+
+def tinh_box_theo_diem_neo(
+    anchor_rect_fitz: Optional[Tuple[float, float, float, float]],
+    page_w: float,
+    page_h: float,
+    default_box: Tuple[int, int, int, int],
+    offset_below_pts: float = 65.0
+) -> Tuple[int, int, int, int]:
+    """
+    Tính tọa độ vùng ký (hệ Visual PDF: gốc dưới-trái) nằm ngay bên dưới cụm chữ ký bên bán
+    (VD: 'Đại diện bên giao') một khoảng offset_below_pts, giữ nguyên kích thước (w × h) từ default_box.
+    """
+    if not anchor_rect_fitz:
+        return default_box
+
+    bx1, by1, bx2, by2 = default_box
+    box_w = max(60.0, float(abs(bx2 - bx1)))
+    box_h = max(30.0, float(abs(by2 - by1)))
+
+    ax0, ay0, ax1, ay1 = (float(v) for v in anchor_rect_fitz)
+    anchor_cx = (ax0 + ax1) / 2.0
+
+    margin = 12.0
+    x1 = max(margin, min(anchor_cx - box_w / 2.0, page_w - box_w - margin))
+    x2 = x1 + box_w
+
+    # Trong hệ fitz (gốc trên-trái), y tăng từ trên xuống -> bên dưới anchor là ay1 + offset_below_pts
+    top_fitz = ay1 + max(0.0, float(offset_below_pts))
+    y2 = page_h - top_fitz
+    y1 = y2 - box_h
+
+    # Chống tràn mép dưới hoặc mép trên trang
+    if y1 < margin:
+        y1 = margin
+        y2 = min(page_h - margin, y1 + box_h)
+    if y2 > page_h - margin:
+        y2 = page_h - margin
+        y1 = max(margin, y2 - box_h)
+
+    return (int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2)))
+
+
+def ky_don_hang_trong_cung_file(
+    input_pdf: Path,
+    output_file: Path,
+    signer: Any,
+    box: Tuple[int, int, int, int],
+    anchor_keywords: Optional[Union[str, List[str]]] = None,
+    doc_no_regex: Optional[str] = None,
+    use_anchor_pos: bool = True,
+    anchor_offset_pts: float = 65.0,
+    reason: Optional[str] = None,
+    location: Optional[str] = None,
+    progress_callback: Optional[Callable[[int, int, str, str], None]] = None
+) -> Dict[str, Any]:
+    """
+    Ký theo ĐƠN HÀNG NHIỀU TRANG nhưng GIỮ NGUYÊN 1 FILE PDF GỘP DUY NHẤT:
+    - Tự động nhận diện từng đơn hàng (đơn 1 trang hoặc đơn nhiều trang) trong file.
+    - Chỉ đóng chữ ký số đúng tại TRANG CUỐI của mỗi đơn hàng (bỏ qua các trang giữa bảng hàng).
+    - Tự động đặt khung chữ ký ngay dưới cụm 'Đại diện bên giao' nếu bật use_anchor_pos.
+    """
+    analysis = phan_tich_don_hang_trong_pdf(
+        input_pdf=input_pdf,
+        anchor_keywords=anchor_keywords,
+        doc_no_regex=doc_no_regex
+    )
+    orders = analysis["orders"]
+    total_orders = len(orders)
+
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    log_csv_path = output_file.parent / "log_ky_so.csv"
+    file_exists = log_csv_path.exists()
+
+    cur_input = input_pdf
+    temp_step_files: List[Path] = []
+    success_count = 0
+    fail_count = 0
+
+    try:
+        with open(log_csv_path, "a", newline="", encoding="utf-8-sig") as csv_file:
+            writer = csv.writer(csv_file)
+            if not file_exists:
+                writer.writerow(["thoi_gian", "stt_don", "ma_don", "khoang_trang", "trang_ky", "vi_tri", "ket_qua", "ghi_chu"])
+
+            for idx, od in enumerate(orders):
+                step_num = idx + 1
+                doc_label = od["doc_no"] or f"Don_{step_num:03d}"
+                display_item = f"{doc_label} ({od['page_range_label']} → Ký Tr.{od['sign_page_num']})"
+                timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+                if use_anchor_pos and od["anchor_found"] and od["anchor_rect_fitz"]:
+                    order_box = tinh_box_theo_diem_neo(
+                        anchor_rect_fitz=od["anchor_rect_fitz"],
+                        page_w=od["page_width_pts"],
+                        page_h=od["page_height_pts"],
+                        default_box=box,
+                        offset_below_pts=anchor_offset_pts
+                    )
+                    pos_note = f"Theo '{od['anchor_keyword']}'"
+                else:
+                    order_box = box
+                    pos_note = "Khung cố định"
+
+                step_out = output_file.parent / f"{output_file.stem}_order_step_{idx}.tmp.pdf"
+                temp_step_files.append(step_out)
+
+                try:
+                    ky_mot_file(
+                        input_file=cur_input,
+                        output_file=step_out,
+                        signer=signer,
+                        box=order_box,
+                        page_index=od["sign_page"],
+                        field_prefix=f"Sig_Don{step_num}",
+                        reason=reason,
+                        location=location
+                    )
+                    cur_input = step_out
+                    success_count += 1
+                    if progress_callback:
+                        progress_callback(step_num, total_orders, display_item, f"OK ({pos_note})")
+                    writer.writerow([timestamp_str, step_num, doc_label, od["page_range_label"], od["sign_page_num"], pos_note, "OK", "Ký thành công"])
+                except Exception as exc:
+                    fail_count += 1
+                    err_msg = str(exc)
+                    if progress_callback:
+                        progress_callback(step_num, total_orders, display_item, f"ERROR: {err_msg}")
+                    writer.writerow([timestamp_str, step_num, doc_label, od["page_range_label"], od["sign_page_num"], pos_note, "LOI", err_msg])
+                csv_file.flush()
+
+        if cur_input != input_pdf and cur_input.exists():
+            if output_file.exists():
+                output_file.unlink()
+            cur_input.rename(output_file)
+            if cur_input in temp_step_files:
+                temp_step_files.remove(cur_input)
+
+    finally:
+        for tmp_f in temp_step_files:
+            if tmp_f.exists():
+                try:
+                    tmp_f.unlink()
+                except OSError:
+                    pass
+
+    return {
+        "total": total_orders,
+        "success": success_count,
+        "failed": fail_count,
+        "skipped": 0,
+        "orders_detected": total_orders,
+        "scanned_pages": analysis["scanned_pages"],
+        "output_file": str(output_file),
+        "output_dir": str(output_file.parent),
+        "log_path": str(log_csv_path),
+    }
+
+
+def tach_va_ky_theo_don_hang(
+    input_pdf: Path,
+    out_dir: Path,
+    orders_dir: Path,
+    signer: Any,
+    box: Tuple[int, int, int, int],
+    anchor_keywords: Optional[Union[str, List[str]]] = None,
+    doc_no_regex: Optional[str] = None,
+    use_anchor_pos: bool = True,
+    anchor_offset_pts: float = 65.0,
+    reason: Optional[str] = None,
+    location: Optional[str] = None,
+    progress_callback: Optional[Callable[[int, int, str, str], None]] = None
+) -> Dict[str, Any]:
+    """
+    Tách file PDF gộp thành TỪNG FILE ĐƠN HÀNG HOÀN CHỈNH (đơn 1 trang -> file 1 trang;
+    đơn 3 trang -> file 3 trang) rồi ký đúng 1 chữ ký số tại TRANG CUỐI của từng đơn hàng.
+    """
+    analysis = phan_tich_don_hang_trong_pdf(
+        input_pdf=input_pdf,
+        anchor_keywords=anchor_keywords,
+        doc_no_regex=doc_no_regex
+    )
+    orders = analysis["orders"]
+    total_orders = len(orders)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    orders_dir.mkdir(parents=True, exist_ok=True)
+    log_csv_path = out_dir / "log_ky_so.csv"
+    file_exists = log_csv_path.exists()
+
+    reader = PdfReader(str(input_pdf))
+    success_count = 0
+    fail_count = 0
+    skipped_count = 0
+
+    with open(log_csv_path, "a", newline="", encoding="utf-8-sig") as csv_file:
+        writer = csv.writer(csv_file)
+        if not file_exists:
+            writer.writerow(["thoi_gian", "stt_don", "ma_don", "khoang_trang", "file", "vi_tri", "ket_qua", "ghi_chu"])
+
+        for idx, od in enumerate(orders):
+            step_num = idx + 1
+            p_start = od["pages"][0] + 1
+            p_end = od["pages"][-1] + 1
+            page_tag = f"P{p_start}" if p_start == p_end else f"P{p_start}-{p_end}"
+            doc_no = od["doc_no"]
+            filename = f"{step_num:04d}_{doc_no}.pdf" if doc_no else f"{step_num:04d}_{page_tag}.pdf"
+
+            raw_order_path = orders_dir / filename
+            signed_order_path = out_dir / filename
+            timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+            if signed_order_path.exists():
+                skipped_count += 1
+                if progress_callback:
+                    progress_callback(step_num, total_orders, f"{filename} ({od['page_range_label']})", "SKIPPED")
+                writer.writerow([timestamp_str, step_num, doc_no, od["page_range_label"], filename, "-", "SKIPPED", "File đã tồn tại"])
+                csv_file.flush()
+                continue
+
+            # Gom đủ các trang thuộc đơn hàng này vào 1 file PDF độc lập
+            order_writer = PdfWriter()
+            for p_idx in od["pages"]:
+                order_writer.add_page(reader.pages[p_idx])
+            with open(raw_order_path, "wb") as f_out:
+                order_writer.write(f_out)
+
+            # Trang ký bên trong file đơn hàng vừa tách (relative index)
+            local_sign_idx = od["pages"].index(od["sign_page"]) if od["sign_page"] in od["pages"] else (len(od["pages"]) - 1)
+
+            if use_anchor_pos and od["anchor_found"] and od["anchor_rect_fitz"]:
+                order_box = tinh_box_theo_diem_neo(
+                    anchor_rect_fitz=od["anchor_rect_fitz"],
+                    page_w=od["page_width_pts"],
+                    page_h=od["page_height_pts"],
+                    default_box=box,
+                    offset_below_pts=anchor_offset_pts
+                )
+                pos_note = f"Theo '{od['anchor_keyword']}'"
+            else:
+                order_box = box
+                pos_note = "Khung cố định"
+
+            try:
+                ky_mot_file(
+                    input_file=raw_order_path,
+                    output_file=signed_order_path,
+                    signer=signer,
+                    box=order_box,
+                    page_index=local_sign_idx,
+                    field_prefix="Signature_KTT",
+                    reason=reason,
+                    location=location
+                )
+                success_count += 1
+                if progress_callback:
+                    progress_callback(step_num, total_orders, f"{filename} ({od['page_range_label']})", f"OK ({pos_note})")
+                writer.writerow([timestamp_str, step_num, doc_no, od["page_range_label"], filename, pos_note, "OK", "Ký số thành công"])
+            except Exception as exc:
+                fail_count += 1
+                err_msg = str(exc)
+                if progress_callback:
+                    progress_callback(step_num, total_orders, f"{filename} ({od['page_range_label']})", f"ERROR: {err_msg}")
+                writer.writerow([timestamp_str, step_num, doc_no, od["page_range_label"], filename, pos_note, "LOI", err_msg])
+
+            csv_file.flush()
+
+    return {
+        "total": total_orders,
+        "success": success_count,
+        "failed": fail_count,
+        "skipped": skipped_count,
+        "orders_detected": total_orders,
+        "scanned_pages": analysis["scanned_pages"],
+        "output_dir": str(out_dir),
+        "log_path": str(log_csv_path),
     }
 
 

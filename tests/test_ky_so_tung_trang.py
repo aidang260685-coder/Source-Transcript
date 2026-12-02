@@ -405,6 +405,147 @@ class TestKySoTungTrang(unittest.TestCase):
         self.assertTrue((misa_out / "0002_PXK002.pdf").exists())
         self.assertFalse((misa_out / "0003_PXK003.pdf").exists())
 
+    def test_nhan_dien_va_ky_don_hang_nhieu_trang_xen_ke_1_trang(self):
+        """
+        Kiểm thử 1 file PDF 6 trang gồm 3 đơn hàng xen kẽ:
+        - Đơn 1 (LXK12112): 1 trang (Tr.1) — cụm chữ ký bên bán nằm ở giữa trang
+        - Đơn 2 (LXK12113): 3 trang (Tr.2–4) — Tr.2 có dòng đầu phiếu 'Đại diện bên giao: Chức vụ:' (phải bỏ qua),
+          Tr.3 nối tiếp bảng hàng, Tr.4 kết thúc có 'Đại diện bên giao' + '(Ký, họ tên)' ở cuối trang
+        - Đơn 3 (LXK12114): 2 trang (Tr.5–6) — Tr.6 lặp cùng Số PX và kết thúc bằng 'Điều phối giao hàng'
+        """
+        import fitz
+        from ky_so_tung_trang import (
+            phan_tich_don_hang_trong_pdf,
+            ky_don_hang_trong_cung_file,
+            tach_va_ky_theo_don_hang,
+        )
+
+        mixed_pdf = self.temp_dir / "gop_nhieu_don_hang_6_trang.pdf"
+        doc = fitz.open()
+
+        # Trang 1: Đơn 1 (1 trang, LXK12112)
+        p1 = doc.new_page(width=595, height=842)
+        p1.insert_text((200, 70), "PHIEU GIAO HANG", fontsize=14)
+        p1.insert_text((420, 95), "So PX: LXK12112", fontsize=10)
+        p1.insert_text((60, 130), "Dai dien ben giao:                Chuc vu:", fontsize=10)
+        p1.insert_text((60, 220), "1  ASAHI UCFC212  Cai  1", fontsize=10)
+        p1.insert_text((90, 400), "Dai dien ben giao", fontsize=11)
+        p1.insert_text((95, 415), "(Ky, ho ten)", fontsize=9)
+        p1.insert_text((400, 400), "Dai dien ben nhan", fontsize=11)
+
+        # Trang 2: Đơn 2 - trang 1/3 (LXK12113 - bảng hàng dài, chưa có khối chữ ký cuối)
+        p2 = doc.new_page(width=595, height=842)
+        p2.insert_text((200, 70), "PHIEU GIAO HANG", fontsize=14)
+        p2.insert_text((420, 95), "So PX: LXK12113", fontsize=10)
+        p2.insert_text((60, 130), "Dai dien ben giao:                Chuc vu:", fontsize=10)
+        p2.insert_text((60, 220), "1..20  Danh sach hang hoa trang 1", fontsize=10)
+
+        # Trang 3: Đơn 2 - trang 2/3 (tiếp nối bảng hàng, không có header & không có chữ ký)
+        p3 = doc.new_page(width=595, height=842)
+        p3.insert_text((60, 100), "21..40  Danh sach hang hoa trang 2 tiep theo", fontsize=10)
+
+        # Trang 4: Đơn 2 - trang 3/3 (kết thúc đơn 2, cụm chữ ký nằm thấp gần cuối trang)
+        p4 = doc.new_page(width=595, height=842)
+        p4.insert_text((60, 100), "41..45  Tong cong so luong: 45", fontsize=10)
+        p4.insert_text((90, 620), "Dai dien ben giao", fontsize=11)
+        p4.insert_text((95, 635), "(Ky, ho ten)", fontsize=9)
+        p4.insert_text((400, 620), "Dai dien ben nhan", fontsize=11)
+
+        # Trang 5: Đơn 3 - trang 1/2 (LXK12114)
+        p5 = doc.new_page(width=595, height=842)
+        p5.insert_text((200, 70), "PHIEU GIAO HANG", fontsize=14)
+        p5.insert_text((420, 95), "So PX: LXK12114", fontsize=10)
+        p5.insert_text((60, 220), "1..15  Hang hoa don 3 trang 1", fontsize=10)
+
+        # Trang 6: Đơn 3 - trang 2/2 (lặp lại header cùng Số PX LXK12114 + kết thúc bằng Điều phối)
+        p6 = doc.new_page(width=595, height=842)
+        p6.insert_text((200, 70), "PHIEU GIAO HANG", fontsize=14)
+        p6.insert_text((420, 95), "So PX: LXK12114", fontsize=10)
+        p6.insert_text((90, 500), "Dieu phoi giao hang", fontsize=11)
+        p6.insert_text((95, 515), "(Ky, ho ten)", fontsize=9)
+
+        doc.save(str(mixed_pdf))
+        doc.close()
+
+        # 1. Kiểm tra phân tích đơn hàng
+        analysis = phan_tich_don_hang_trong_pdf(mixed_pdf)
+        self.assertEqual(analysis["total_pages"], 6)
+        self.assertEqual(analysis["order_count"], 3)
+        self.assertEqual(analysis["scanned_pages"], [])
+
+        orders = analysis["orders"]
+        self.assertEqual(orders[0]["doc_no"], "LXK12112")
+        self.assertEqual(orders[0]["pages"], [0])
+        self.assertEqual(orders[0]["sign_page"], 0)
+        self.assertTrue(orders[0]["anchor_found"])
+
+        self.assertEqual(orders[1]["doc_no"], "LXK12113")
+        self.assertEqual(orders[1]["pages"], [1, 2, 3])
+        self.assertEqual(orders[1]["sign_page"], 3)
+        self.assertTrue(orders[1]["anchor_found"])
+
+        self.assertEqual(orders[2]["doc_no"], "LXK12114")
+        self.assertEqual(orders[2]["pages"], [4, 5])
+        self.assertEqual(orders[2]["sign_page"], 5)
+        self.assertTrue(orders[2]["anchor_found"])
+
+        signer = tao_signer_pfx(str(self.test_pfx), pfx_pass=self.sample_pin)
+
+        # 2. Kiểm tra chế độ GIỮ NGUYÊN 1 FILE GỘP: chỉ ký đúng 3 trang cuối của 3 đơn (Tr.1, Tr.4, Tr.6)
+        same_out = self.out_dir / "gop_nhieu_don_da_ky.pdf"
+        stats_same = ky_don_hang_trong_cung_file(
+            input_pdf=mixed_pdf,
+            output_file=same_out,
+            signer=signer,
+            box=(80, 50, 260, 130),
+            use_anchor_pos=True,
+            anchor_offset_pts=55.0
+        )
+        self.assertEqual(stats_same["total"], 3)
+        self.assertEqual(stats_same["success"], 3)
+        self.assertEqual(stats_same["failed"], 0)
+        self.assertTrue(same_out.exists())
+
+        sdoc = fitz.open(str(same_out))
+        self.assertEqual(len(sdoc), 6)
+        # Chỉ trang 0, 3, 5 có chữ ký; các trang giữa bảng hàng (1, 2, 4) KHÔNG bị ký nhầm
+        for p_idx in (0, 3, 5):
+            self.assertEqual(len(list(sdoc[p_idx].widgets())), 1, f"Trang {p_idx+1} phải có 1 chữ ký")
+        for p_idx in (1, 2, 4):
+            self.assertEqual(len(list(sdoc[p_idx].widgets())), 0, f"Trang {p_idx+1} không được ký")
+        # Chữ ký trang 4 (anchor y=620) phải nằm thấp hơn chữ ký trang 1 (anchor y=400) trong hệ fitz
+        w_p1 = list(sdoc[0].widgets())[0].rect
+        w_p4 = list(sdoc[3].widgets())[0].rect
+        self.assertGreater(w_p4.y0, w_p1.y0 + 100)
+        sdoc.close()
+
+        # 3. Kiểm tra chế độ TÁCH MỖI ĐƠN 1 FILE HOÀN CHỈNH (1 trang, 3 trang, 2 trang)
+        split_out = self.out_dir / "don_hang_tach_rieng"
+        split_raw = self.temp_dir / "don_hang_raw"
+        stats_split = tach_va_ky_theo_don_hang(
+            input_pdf=mixed_pdf,
+            out_dir=split_out,
+            orders_dir=split_raw,
+            signer=signer,
+            box=(80, 50, 260, 130),
+            use_anchor_pos=True,
+            anchor_offset_pts=55.0
+        )
+        self.assertEqual(stats_split["total"], 3)
+        self.assertEqual(stats_split["success"], 3)
+
+        f1 = split_out / "0001_LXK12112.pdf"
+        f2 = split_out / "0002_LXK12113.pdf"
+        f3 = split_out / "0003_LXK12114.pdf"
+        self.assertTrue(f1.exists() and f2.exists() and f3.exists())
+
+        d2 = fitz.open(str(f2))
+        self.assertEqual(len(d2), 3)
+        self.assertEqual(len(list(d2[0].widgets())), 0)
+        self.assertEqual(len(list(d2[1].widgets())), 0)
+        self.assertEqual(len(list(d2[2].widgets())), 1)
+        d2.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -769,9 +769,33 @@
           <label for="workflowType">Nghiệp vụ ký:</label>
           <select id="workflowType" class="form-control">
             <option value="multi_pages" selected>📄 Ký nhiều trang trong cùng 1 file PDF (Giữ nguyên 1 file)</option>
+            <option value="orders_same_file">📦 Ký theo Đơn hàng nhiều trang (Giữ nguyên 1 file gộp)</option>
+            <option value="orders_split">📂 Tách &amp; Ký theo Đơn hàng nhiều trang (Mỗi đơn 1 file)</option>
             <option value="batch_files">📑 Ký hàng loạt nhiều file / thư mục PDF</option>
-            <option value="split_misa">🏢 Tách từng trang thành nhiều file lẻ (MISA)</option>
+            <option value="split_misa">🏢 Tách từng trang thành nhiều file lẻ (MISA 1 trang/đơn)</option>
           </select>
+        </div>
+
+        <!-- Cấu hình nhận diện Đơn hàng nhiều trang (1 trang & nhiều trang trên cùng 1 file) -->
+        <div id="orderConfigGroup" class="form-group is-hidden">
+          <label for="orderAnchorKeywords">Từ khóa cụm chữ ký cuối mỗi đơn hàng:</label>
+          <input type="text" id="orderAnchorKeywords" class="form-control" value="Đại diện bên giao, Điều phối, Người giao hàng, Đại diện bên bán, Người lập phiếu">
+          <label for="orderDocRegex" style="margin-top: 8px; display: block;">Regex bắt Mã đơn hàng / Số PX (tuỳ chọn):</label>
+          <input type="text" id="orderDocRegex" class="form-control" value="(?:S[ốo]\s*PXK?|S[ốo]\s*CT|Tham\s*chi[ếe]u)[:\s]+([A-Za-z0-9\-_/]+)">
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; cursor: pointer;">
+              <input type="checkbox" id="chkUseAnchorPos" checked>
+              <span>Tự đặt chữ ký dưới cụm chữ ký bên bán</span>
+            </label>
+            <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px;">
+              <span>Dịch xuống (pt):</span>
+              <input type="number" id="anchorOffsetPts" class="form-control" value="65" min="0" max="250" style="width: 66px; padding: 4px 6px;">
+            </div>
+          </div>
+          <div style="margin-top: 8px;">
+            <button type="button" class="btn btn-secondary" id="btnScanOrders" style="width: 100%;">🔍 Quét &amp; Kiểm tra danh sách đơn hàng trước khi ký</button>
+          </div>
+          <div id="orderScanStatus" class="helper-msg info is-hidden"></div>
         </div>
 
         <div id="pageTargetGroup" class="form-group">
@@ -987,6 +1011,13 @@
     const fileListPreview = document.getElementById('fileListPreview');
 
     const workflowType = document.getElementById('workflowType');
+    const orderConfigGroup = document.getElementById('orderConfigGroup');
+    const orderAnchorKeywords = document.getElementById('orderAnchorKeywords');
+    const orderDocRegex = document.getElementById('orderDocRegex');
+    const chkUseAnchorPos = document.getElementById('chkUseAnchorPos');
+    const anchorOffsetPts = document.getElementById('anchorOffsetPts');
+    const btnScanOrders = document.getElementById('btnScanOrders');
+    const orderScanStatus = document.getElementById('orderScanStatus');
     const pageTargetGroup = document.getElementById('pageTargetGroup');
     const pagesTarget = document.getElementById('pagesTarget');
     const customPagesGroup = document.getElementById('customPagesGroup');
@@ -1074,12 +1105,75 @@
     // Chuyển đổi Workflow
     workflowType.addEventListener('change', (e) => {
       const val = e.target.value;
-      if (val === 'split_misa') {
-        regexGroup.classList.remove('is-hidden');
-        pageTargetGroup.classList.add('is-hidden');
-      } else {
-        regexGroup.classList.add('is-hidden');
-        pageTargetGroup.classList.remove('is-hidden');
+      const isOrderMode = (val === 'orders_same_file' || val === 'orders_split');
+      orderConfigGroup.classList.toggle('is-hidden', !isOrderMode);
+      regexGroup.classList.toggle('is-hidden', val !== 'split_misa');
+      pageTargetGroup.classList.toggle('is-hidden', val === 'split_misa' || isOrderMode);
+    });
+
+    // Quét & kiểm tra trước các đơn hàng (1 trang & nhiều trang) trong 1 file PDF
+    btnScanOrders.addEventListener('click', async () => {
+      if (!window.pywebview) return;
+      if (!selectedFilePaths || selectedFilePaths.length === 0) {
+        orderScanStatus.className = 'helper-msg error';
+        orderScanStatus.textContent = 'Vui lòng chọn file PDF ở mục 1 trước khi quét đơn hàng.';
+        return;
+      }
+      btnScanOrders.disabled = true;
+      btnScanOrders.textContent = '⏳ Đang quét các trang...';
+      orderScanStatus.className = 'helper-msg info';
+      orderScanStatus.textContent = 'Đang phân tích ranh giới đơn hàng và cụm chữ ký...';
+
+      try {
+        const res = await window.pywebview.api.scan_pdf_orders(
+          selectedFilePaths[0],
+          orderAnchorKeywords.value.trim(),
+          orderDocRegex.value.trim()
+        );
+        if (!res || !res.success) {
+          orderScanStatus.className = 'helper-msg error';
+          orderScanStatus.textContent = (res && res.error) || 'Không thể quét đơn hàng trong file PDF.';
+          return;
+        }
+        const orders = res.orders || [];
+        const scanned = res.scanned_pages || [];
+        const multiCnt = orders.filter(o => (o.pages || []).length > 1).length;
+        const foundAnchorCnt = orders.filter(o => o.anchor_found).length;
+
+        let summaryMsg = `Phát hiện ${orders.length} đơn hàng trên ${res.total_pages} trang (${multiCnt} đơn nhiều trang · ${foundAnchorCnt}/${orders.length} đơn có cụm chữ ký bên bán).`;
+        if (scanned.length > 0) {
+          summaryMsg += ` Lưu ý: Trang ${scanned.join(', ')} là bản scan chưa có lớp text.`;
+          orderScanStatus.className = 'helper-msg error';
+        } else {
+          orderScanStatus.className = 'helper-msg success';
+        }
+        orderScanStatus.textContent = summaryMsg;
+
+        // Hiển thị bảng xem trước danh sách đơn hàng ở mục 4
+        progressSummary.textContent = `Xem trước: ${orders.length} đơn hàng (${res.total_pages} trang)`;
+        progressTableBody.innerHTML = '';
+        orders.forEach(od => {
+          const tr = document.createElement('tr');
+          const codeTxt = od.doc_no ? `${od.doc_no} · ` : '';
+          const anchorTxt = od.anchor_found
+            ? `Tìm thấy "${od.anchor_keyword}" → Ký Tr.${od.sign_page_num}`
+            : `Chưa thấy từ khóa → Ký Tr.${od.sign_page_num} (khung cố định)`;
+          const badgeClass = od.anchor_found ? 'ok' : 'skip';
+          const badgeLabel = od.anchor_found ? 'Định vị tự động' : 'Khung cố định';
+          tr.innerHTML = `
+            <td>${od.order_index}</td>
+            <td><strong>${escapeHtml(codeTxt + od.page_range_label)}</strong></td>
+            <td>${escapeHtml(anchorTxt)}</td>
+            <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
+          `;
+          progressTableBody.appendChild(tr);
+        });
+      } catch (err) {
+        orderScanStatus.className = 'helper-msg error';
+        orderScanStatus.textContent = `Lỗi quét đơn hàng: ${err}`;
+      } finally {
+        btnScanOrders.disabled = false;
+        btnScanOrders.textContent = '🔍 Quét & Kiểm tra danh sách đơn hàng trước khi ký';
       }
     });
 
@@ -1606,6 +1700,10 @@
         workflow: workflow,
         pages_target: pagesTarget.value,
         custom_pages: customPagesVal,
+        order_anchor_keywords: orderAnchorKeywords.value.trim(),
+        order_doc_regex: orderDocRegex.value.trim(),
+        use_anchor_pos: chkUseAnchorPos.checked,
+        anchor_offset_pts: parseFloat(anchorOffsetPts.value) || 65,
         mode: mode,
         box: `${currentBox.x1},${currentBox.y1},${currentBox.x2},${currentBox.y2}`,
         name_regex: nameRegex.value,
@@ -1616,7 +1714,8 @@
         pfx_pass: document.getElementById('pfxPass').value
       };
 
-      if (workflow !== 'split_misa' && payload.pages_target === 'custom' && !payload.custom_pages) {
+      const isOrderWorkflow = (workflow === 'orders_same_file' || workflow === 'orders_split');
+      if (workflow !== 'split_misa' && !isOrderWorkflow && payload.pages_target === 'custom' && !payload.custom_pages) {
         showBanner('error', 'Vui lòng nhập số trang cần ký (VD: 1, 2 hoặc 1-2 hoặc 1, 10).');
         customPagesInput.focus();
         return;
