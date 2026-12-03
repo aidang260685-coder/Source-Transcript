@@ -42,6 +42,9 @@ def get_ffmpeg_binary() -> str:
         BASE_DIR / "tools" / "ffmpeg.exe",
         BASE_DIR / "ffmpeg.exe",
     ]
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        local_candidates.append(Path(local_appdata) / "Microsoft" / "WinGet" / "Links" / "ffmpeg.exe")
     prog_x86 = os.environ.get("ProgramFiles(x86)")
     if prog_x86:
         local_candidates.append(Path(prog_x86) / "ClipGrab" / "ffmpeg.exe")

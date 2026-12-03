@@ -92,6 +92,9 @@ input/music/*
 input/images/*
 !input/images/.gitkeep
 !input/images/README.md
+input/videos/*
+!input/videos/.gitkeep
+!input/videos/README.md
 input/lyrics/*
 !input/lyrics/.gitkeep
 !input/lyrics/README.md

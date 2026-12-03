@@ -130,10 +130,10 @@ Tài liệu này (`AGENTS.md`) thiết lập các quy tắc bắt buộc cho to�
    - Luôn dùng AI Faster-Whisper / audio onset để chốt chuẩn xác giây bắt đầu của câu đầu tiên (`[00:xx.xx]`).
 2. **Quy tắc Chữ ký & Hashtags**:
    - **Chữ ký**: Nếu hình ảnh nền đã có sẵn chữ ký mộc ở góc phải dưới (ví dụ `HOANG AN`), tuyệt đối **KHÔNG chèn thêm chữ ký** đè lên. Nếu hình chưa có chữ ký, mới chèn ở góc dưới bên phải (**Right-Bottom**, Alignment 3, phông Arial thanh mảnh, mờ 75%).
-   - **Hashtags**: Dải hashtags mạng xã hội (`#...`) **luôn được giữ lại** (tự động sinh động từ tên bài hát và nghệ sĩ nếu không truyền thủ công), mỗi hashtag được **xuống dòng riêng biệt, canh lề trái** ở góc trên bên trái (**Top-Left**, Alignment 7, lề an toàn 50-75px), dùng **cùng phông chữ Script với lời bài hát và in nghiêng (Italic)**, cỡ chữ ~44px (bằng với cỡ chữ lời bài hát), màu xám mờ trang nhã, độc lập với việc có hay không có chữ ký.
+   - **Hashtags**: Dải hashtags mạng xã hội (`#...`) **luôn được giữ lại** (tự động sinh động từ tên bài hát và nghệ sĩ nếu không truyền thủ công), mỗi hashtag được **xuống dòng riêng biệt, canh lề trái** ở góc trên bên trái (**Top-Left**, Alignment 7, lề an toàn 50-75px), dùng **cùng phông chữ Script với lời bài hát và in nghiêng (Italic)**, **cỡ chữ nhỏ hơn lời bài hát (~72% cỡ chữ lyric, mặc định `42px` khi lyric `58px`)** để phân cấp thị giác rõ ràng, **màu chữ đồng bộ cùng màu chữ chạy lyric (`&H0000D7FF`) hoặc tự nhận diện màu/độ sáng vùng ảnh nền góc trên bên trái** để căn chỉnh độ đậm viền và độ tương phản phù hợp, độc lập với việc có hay không có chữ ký.
 3. **Phông chữ Script & Kích cỡ**:
    - Bắt buộc dùng phông chữ thuộc **nhóm Script** (thư pháp / chữ thảo nghệ thuật như `Dancing Script` trong `tools/fonts/DancingScript-Regular.ttf`) cho các video nhạc tâm trạng, ballad, acoustic.
-   - Phông chữ phải hỗ trợ 100% tiếng Việt có dấu (Unicode NFC). Cỡ chữ chuẩn caption mạng xã hội tinh tế (**44px**), chữ ban đầu màu trắng sáng và chuyển màu vàng neon từng từ khi ca sĩ hát qua.
+   - Phông chữ phải hỗ trợ 100% tiếng Việt có dấu (Unicode NFC). Cỡ chữ chuẩn lời bài hát là **`58px`** (luôn lớn hơn rõ rệt so với caption/hashtag `42px`), chữ ban đầu màu trắng sáng và chuyển màu vàng neon từng từ khi ca sĩ hát qua.
 4. **Nạp font FFmpeg qua `fontsdir`**:
    - Khi lọc phụ đề qua filter `ass`, luôn thêm `:fontsdir='.../tools/fonts'` để FFmpeg libass nhận diện chính xác font Script nội bộ mà không bị lỗi hiển thị.
 5. **Chính sách file nhẹ**:

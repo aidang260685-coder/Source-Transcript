@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from sync_lyrics_engine import (
     LineSegment,
     WordSegment,
+    ass_color_to_rgb,
+    detect_caption_style_from_image,
     export_enhanced_lrc,
     export_json_timeline,
     export_karaoke_ass,
@@ -24,7 +26,8 @@ from sync_lyrics_engine import (
     format_timestamp_ass,
     format_timestamp_lrc,
     format_timestamp_srt,
-    normalize_vietnamese_text
+    normalize_vietnamese_text,
+    rgb_to_ass_color
 )
 
 
@@ -119,6 +122,38 @@ def test_tiktok_9_16_safe_zone():
     assert ",40,40,340,1" in ass_9_16
 
 
+def test_caption_color_matches_lyric_and_adapts_to_image(tmp_path):
+    from PIL import Image
+
+    line = LineSegment(text="Tự do như cơn gió", start=20.0, end=24.0)
+
+    # 1. Không truyền ảnh -> lyric 58px, caption/hashtag 42px (nhỏ hơn lyric) và đồng bộ màu chữ chạy lyric (&H0000D7FF)
+    ass_default = export_karaoke_ass(
+        [line],
+        title="Tự Do Như Cơn Gió",
+        artist="Grin Music",
+        resolution="1080x1440",
+        style_preset="dancing_script",
+        hashtags="#tudonhucongio #nhachay"
+    )
+    assert "Style: Karaoke,Dancing Script,58,&H0000D7FF,&H00FFFFFF," in ass_default
+    assert "Style: Hashtag,Dancing Script,42,&H0000D7FF,&H0000D7FF," in ass_default
+
+    # 2. Ảnh nền góc trên trái tối -> giữ màu đồng bộ lyric, viền mảnh 1.6px
+    dark_img = tmp_path / "dark.png"
+    Image.new("RGB", (200, 200), (20, 25, 35)).save(dark_img)
+    st_dark = detect_caption_style_from_image(dark_img, lyric_primary_color="&H0000D7FF", mode="auto")
+    assert st_dark["color"] == "&H0000D7FF"
+    assert st_dark["outline"] == 1.6
+
+    # 3. Ảnh nền góc trên trái vàng rực trùng màu lyric -> tự động chuyển tông trầm tương phản
+    yellow_img = tmp_path / "bright_yellow.png"
+    Image.new("RGB", (200, 200), (255, 220, 20)).save(yellow_img)
+    st_yellow = detect_caption_style_from_image(yellow_img, lyric_primary_color="&H0000D7FF", mode="auto")
+    assert st_yellow["color"] != "&H0000D7FF"
+    assert ass_color_to_rgb(rgb_to_ass_color(255, 215, 0)) == (255, 215, 0)
+
+
 if __name__ == "__main__":
     test_timestamp_formatting()
     test_vietnamese_unicode_normalization()
@@ -126,4 +161,4 @@ if __name__ == "__main__":
     test_standard_and_enhanced_lrc()
     test_json_timeline()
     test_tiktok_9_16_safe_zone()
-    print("✅ 6/6 bài test media lyrics & TikTok 9:16 vượt qua thành công!")
+    print("✅ Các bài test media lyrics & caption color vượt qua thành công!")

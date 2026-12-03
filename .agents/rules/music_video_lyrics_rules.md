@@ -28,7 +28,8 @@ Bộ quy tắc này được thiết lập để đảm bảo mọi quy trình t
    - Dải hashtags mạng xã hội (`#...`) hoàn toàn độc lập với chữ ký. Khi không chèn chữ ký (hoặc bỏ chữ ký), **dải hashtags VẪN BẮT BUỘC PHẢI CÓ** trên video.
 2. **Vị trí & Định dạng Bố cục**:
    - **Tự động sinh Hashtags động (Dynamic Hashtag Generation)**: Nếu không truyền tham số hashtags cụ thể, hệ thống **bắt buộc tự động sinh động** từ tên bài hát và nghệ sĩ (`#{slug_tieu_de} #{slug_ca_si} #nhachay #cover`), loại bỏ dấu tiếng Việt và phần trong ngoặc đơn (ví dụ: `Mông Lung (Ballad Cinematic)` + `Dee Trần` -> `#monglung #deetran #nhachay #cover`).
-   - **Bố cục & Phông chữ đồng bộ (Top-Left, ASS Alignment 7)**: Mỗi hashtag nằm trên một dòng riêng biệt, canh lề trái thẳng hàng (`MarginL` ~50px, `MarginV` ~55-75px). Sử dụng **cùng phông chữ thuộc nhóm Script (như `Dancing Script`) với lời bài hát, in nghiêng (Italic) và CỠ CHỮ BẰNG NHAU với lời bài hát (mặc định chuẩn 44px)**, màu xám mờ tinh tế (`&H25F0E0D0`) để tạo sự đồng bộ thẩm mỹ, thoáng đãng và bay bổng cho video.
+   - **Bố cục & Phông chữ đồng bộ (Top-Left, ASS Alignment 7)**: Mỗi hashtag nằm trên một dòng riêng biệt, canh lề trái thẳng hàng (`MarginL` ~50px, `MarginV` ~55-75px). Sử dụng **cùng phông chữ thuộc nhóm Script (như `Dancing Script`) với lời bài hát và in nghiêng (Italic)**, nhưng **CỠ CHỮ BẮT BUỘC NHỎ HƠN lời bài hát (~72% cỡ chữ lyric, mặc định `42px` khi lyric `58px`)** để đảm bảo phân cấp thị giác rõ ràng (lời bài hát luôn nổi bật hơn caption/hashtag).
+   - **Màu chữ Caption / Hashtag đồng bộ & Thích ứng màu ảnh**: Màu chữ caption/hashtag **BẮT BUỘC đồng bộ cùng màu với màu chữ chạy lyric (`primary_color`, mặc định vàng hổ phách `&H0000D7FF`)** hoặc **tự động nhận diện màu sắc & độ sáng vùng ảnh nền góc trên bên trái** (qua `detect_caption_style_from_image`) để căn chỉnh độ dày viền (`Outline 1.6-2.2px`), đổ bóng (`Shadow 1.2-1.5px`) hoặc chuyển tông màu tương phản cao khi nền quá sáng trùng màu lyric, đảm bảo chữ luôn nổi bật và hài hoà với ảnh nền.
 
 ---
 
@@ -39,8 +40,8 @@ Bộ quy tắc này được thiết lập để đảm bảo mọi quy trình t
    - Font chữ được chọn phải hỗ trợ đầy đủ bộ ký tự tiếng Việt có dấu chuẩn Unicode dựng sẵn (NFC). Tuyệt đối không dùng các font script tiếng Anh chưa Việt hoá (như Segoe Script) gây lỗi rớt dấu hoặc hiển thị ô vuông.
    - Thư mục lưu trữ font chuẩn: `tools/fonts/` (ví dụ: `tools/fonts/DancingScript-Regular.ttf`).
 3. **Cỡ chữ & Hiệu ứng Karaoke**:
-   - Kích thước: Cỡ chữ dạng caption social thanh lịch chuẩn **44px** (tối ưu độ rõ ràng cho font Script nét thảo, không bị quá nhỏ và không choán khung hình).
-   - Viền & Đổ bóng: Viền mỏng 1.8-2.0px, shadow mềm 1.2-1.5px để nổi bật trên nền tối.
+   - Kích thước lời bài hát (Lyric): Chuẩn **`58px`** (lớn, rõ nét trên màn hình điện thoại, luôn **to hơn rõ rệt so với cỡ chữ caption/hashtag `42px`** theo tỷ lệ `~1.38x`, đồng thời vẫn giữ gọn 1 dòng không bị xuống dòng xấu trên chiều rộng `1080px`).
+   - Viền & Đổ bóng: Viền `2.0px`, shadow mềm `1.4px` để nổi bật sắc nét trên nền tối.
    - **Cơ chế màu Karaoke**:
      + **Màu ban đầu khi chưa hát**: Màu **TRẮNG SÁNG** (`&H00FFFFFF`) rõ nét để người xem dễ đọc.
      + **Màu khi hát qua (Karaoke Fill)**: Chuyển sang **MÀU VÀNG NEON / HỔ PHÁCH** (`&H0000D7FF`) rực rỡ chạy mượt mà theo từng từ ca sĩ cất giọng.

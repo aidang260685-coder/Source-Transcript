@@ -26,6 +26,7 @@ from media_converter import (
 )
 from sync_lyrics_engine import (
     LineSegment,
+    detect_caption_style_from_image,
     export_enhanced_lrc,
     export_json_timeline,
     export_karaoke_ass,
@@ -44,24 +45,32 @@ from video_lyrics_generator import (
 def auto_detect_inputs(
     input_file: Path = None,
     image_bg: Path = None,
-    lyrics_file: Path = None
+    lyrics_file: Path = None,
+    video_bg: Path = None
 ):
     """
-    Tự động ghép cặp thông minh giữa file nhạc (input/music/) và hình ảnh (input/images/):
+    Tự động ghép cặp thông minh giữa file nhạc (input/music/), hình ảnh (input/images/),
+    video nền (input/videos/) và lời bài hát (input/lyrics/):
     1. Cơ chế 1 (Auto Single-Pair): Nếu mỗi thư mục chỉ có 1 file duy nhất -> Tự động ghép thành 1 cặp.
     2. Cơ chế 2 (Matching Name): Nếu có file cùng tên (ví dụ: song.mp3 và song.jpg) -> Ghép đôi chuẩn xác.
     3. Cơ chế 3: Nạp theo tham số được người dùng chỉ định cụ thể.
     """
     valid_audio_exts = {".mp3", ".wav", ".m4a", ".webm", ".flac", ".ogg", ".mp4", ".mkv", ".aac"}
     valid_image_exts = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+    valid_video_exts = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
     valid_lyrics_exts = {".txt", ".lrc"}
 
     music_dir = BASE_DIR / "input" / "music"
     images_dir = BASE_DIR / "input" / "images"
+    videos_dir = BASE_DIR / "input" / "videos"
     lyrics_dir = BASE_DIR / "input" / "lyrics"
+
+    for d in (music_dir, images_dir, videos_dir, lyrics_dir):
+        d.mkdir(parents=True, exist_ok=True)
 
     music_files = [f for f in music_dir.glob("*") if f.is_file() and f.suffix.lower() in valid_audio_exts]
     image_files = [f for f in images_dir.glob("*") if f.is_file() and f.suffix.lower() in valid_image_exts]
+    video_files = [f for f in videos_dir.glob("*") if f.is_file() and f.suffix.lower() in valid_video_exts]
     text_files = [f for f in lyrics_dir.glob("*") if f.is_file() and f.suffix.lower() in valid_lyrics_exts]
 
     # 1. Xác định file nhạc
@@ -144,7 +153,19 @@ def auto_detect_inputs(
             chosen_lyr = text_files[0].resolve()
             print(f"💡 [TỰ ĐỘNG GHÉP CẶP] Tự động bắt cặp với file lời duy nhất: {chosen_lyr.name}")
 
-    return chosen_input, chosen_img, chosen_lyr
+    # 4. Tự động nhận diện video nền trong input/videos/ nếu có
+    chosen_vid = None
+    if video_bg:
+        p_vid = Path(video_bg)
+        if p_vid.is_file():
+            chosen_vid = p_vid.resolve()
+        elif (videos_dir / p_vid.name).is_file():
+            chosen_vid = (videos_dir / p_vid.name).resolve()
+    elif not chosen_img and len(video_files) == 1:
+        chosen_vid = video_files[0].resolve()
+        print(f"💡 [TỰ ĐỘNG GHÉP CẶP] Tự động bắt cặp với video nền duy nhất trong input/videos/: {chosen_vid.name}")
+
+    return chosen_input, chosen_img, chosen_lyr, chosen_vid
 
 
 def run_pipeline(
@@ -156,18 +177,21 @@ def run_pipeline(
     artist: str = "Ca Sĩ",
     aspect_ratio: str = "9:16",
     bg_mode: str = "blur_padding",
-    style_preset: str = "soft_italic",
-    font_name: str = "Georgia",
+    style_preset: str = "dancing_script",
+    font_name: str = "Dancing Script",
     font_size: int = None,
     italic: bool = True,
     signature: str = None,
     hashtags: str = None,
     output_dir: Path = None,
     export_capcut: bool = False,
-    motion: str = "none"
+    motion: str = "none",
+    caption_color_mode: str = "auto"
 ):
     """Quy trình tự động khép kín với cơ chế ghép cặp thông minh."""
-    input_file, image_bg, lyrics_file = auto_detect_inputs(input_file, image_bg, lyrics_file)
+    input_file, image_bg, lyrics_file, video_bg = auto_detect_inputs(
+        input_file, image_bg, lyrics_file, video_bg
+    )
 
     if output_dir is None:
         song_dir = BASE_DIR / "output" / "music" / input_file.stem
@@ -244,6 +268,10 @@ def run_pipeline(
         res_str = "1080x1920"
     else:
         res_str = "1920x1080"
+    first_bg_img = image_bg[0] if isinstance(image_bg, list) and image_bg else (image_bg if isinstance(image_bg, Path) else None)
+    cap_preview = detect_caption_style_from_image(first_bg_img, mode=caption_color_mode)
+    print(f"   ✓ [caption color] {cap_preview['reason']} -> {cap_preview['color']} (viền {cap_preview['outline']}px)")
+
     out_lrc.write_text(export_standard_lrc(segments, title, artist), encoding="utf-8")
     out_enhanced_lrc.write_text(export_enhanced_lrc(segments, title, artist), encoding="utf-8")
     out_ass.write_text(
@@ -256,7 +284,10 @@ def run_pipeline(
             font_size=font_size,
             italic=italic,
             signature=signature,
-            hashtags=hashtags
+            hashtags=hashtags,
+            artist=artist,
+            background_image=first_bg_img,
+            caption_color_mode=caption_color_mode
         ),
         encoding="utf-8"
     )
@@ -354,10 +385,11 @@ def main():
     parser.add_argument("--hashtags", "--tag", default=None, help="Dải hashtag trên video và caption (ví dụ: '#saicuasai #cover #nhachay')")
     parser.add_argument("--ratio", "-r", default="3:4", choices=["3:4", "9:16", "16:9"], help="Tỷ lệ khung hình video: 3:4 (chuẩn ảnh dọc chân dung 3:4 Facebook/Zalo/TikTok, vừa khít 100%% không dư viền), 9:16 (TikTok full) hoặc 16:9 (YouTube)")
     parser.add_argument("--bg-mode", default="blur_padding", choices=["blur_padding", "crop"], help="Chế độ xử lý ảnh nền: blur_padding (nền mờ CapCut/TikTok giữ trọn vẹn ảnh) hoặc crop (cắt vừa khít)")
-    parser.add_argument("--style", default="social_caption", choices=["social_caption", "dancing_script", "soft_italic", "poetic", "handwritten", "modern_italic"], help="Phong cách phụ đề lyric (mặc định: social_caption)")
+    parser.add_argument("--style", default="dancing_script", choices=["social_caption", "dancing_script", "soft_italic", "poetic", "handwritten", "modern_italic"], help="Phong cách phụ đề lyric (mặc định: dancing_script - 58px)")
     parser.add_argument("--font", default="Dancing Script", help="Tên phông chữ nghệ thuật cho lyric (mặc định: Dancing Script)")
-    parser.add_argument("--font-size", type=int, default=None, help="Cỡ chữ (font size) cho lyric (ví dụ: 32 cho caption social)")
+    parser.add_argument("--font-size", type=int, default=None, help="Cỡ chữ (font size) cho lyric (mặc định 58px theo preset dancing_script; caption/hashtag tự động ~72%% cỡ chữ lyric)")
     parser.add_argument("--no-italic", action="store_true", help="Tắt chữ nghiêng (mặc định luôn bật chữ nghiêng mềm mại)")
+    parser.add_argument("--caption-color-mode", default="auto", choices=["auto", "match_lyric", "image_adaptive"], help="Chế độ màu chữ caption/hashtag: auto (đồng bộ màu chạy lyric + nhận diện độ sáng ảnh), match_lyric, hoặc image_adaptive")
     parser.add_argument("--outdir", "-o", default=None, help="Thư mục xuất kết quả")
     parser.add_argument("--capcut", action="store_true", help="Xuất thêm file project CapCut PC draft")
     parser.add_argument("--motion", default="none", choices=["none", "ken_burns", "zoom_in"], help="Hiệu ứng chuyển động ảnh: ken_burns (Cinematic Slow Zoom-In) hoặc none")
@@ -381,7 +413,8 @@ def main():
         hashtags=args.hashtags,
         output_dir=Path(args.outdir) if args.outdir else None,
         export_capcut=args.capcut,
-        motion=args.motion
+        motion=args.motion,
+        caption_color_mode=args.caption_color_mode
     )
 
 

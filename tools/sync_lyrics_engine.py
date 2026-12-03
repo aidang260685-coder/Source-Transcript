@@ -194,6 +194,8 @@ def parse_lrc_content(lrc_text: str) -> List[LineSegment]:
                 words_data.append(WordSegment(word=w_word, start=w_start, end=w_end))
 
             line_text = " ".join(clean_words)
+            if words_data:
+                end_sec = min(end_sec, words_data[-1].end + 0.5)
             segments.append(LineSegment(text=line_text, start=start_sec, end=end_sec, words=words_data))
             continue
 
@@ -299,12 +301,12 @@ LYRIC_STYLE_PRESETS: Dict[str, Dict[str, Any]] = {
     },
     "dancing_script": {
         "font_name": "Dancing Script",
-        "font_size": 44,
+        "font_size": 58,
         "bold": 0,          # Dancing Script là font script nghệ thuật, nét chữ mềm mại
         "italic": 0,        # Bản chất font Dancing Script đã là chữ thảo
         "spacing": 1.0,
-        "outline": 1.8,
-        "shadow": 1.2,
+        "outline": 2.0,
+        "shadow": 1.4,
         "primary_color": "&H0000D7FF",     # Màu khi hát qua (Karaoke Fill): Vàng Neon hổ phách
         "secondary_color": "&H00FFFFFF",   # Màu ban đầu khi chưa hát: Trắng sáng
         "outline_color": "&H00000000",
@@ -360,6 +362,119 @@ LYRIC_STYLE_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def ass_color_to_rgb(ass_color: str) -> tuple:
+    """Chuyển mã màu ASS (&HAABBGGRR hoặc &HBBGGRR) sang tuple (R, G, B)."""
+    cleaned = str(ass_color).strip().upper().replace("&H", "").replace("&", "")
+    if len(cleaned) == 8:
+        cleaned = cleaned[2:]  # Bỏ kênh alpha AA
+    if len(cleaned) != 6:
+        return (255, 215, 0)
+    b = int(cleaned[0:2], 16)
+    g = int(cleaned[2:4], 16)
+    r = int(cleaned[4:6], 16)
+    return (r, g, b)
+
+
+def rgb_to_ass_color(r: int, g: int, b: int, alpha: int = 0) -> str:
+    """Chuyển tuple (R, G, B) sang mã màu chuẩn ASS (&HAABBGGRR)."""
+    r = max(0, min(255, int(round(r))))
+    g = max(0, min(255, int(round(g))))
+    b = max(0, min(255, int(round(b))))
+    alpha = max(0, min(255, int(round(alpha))))
+    return f"&H{alpha:02X}{b:02X}{g:02X}{r:02X}"
+
+
+def detect_caption_style_from_image(
+    image_path: Optional[Path],
+    lyric_primary_color: str = "&H0000D7FF",
+    mode: str = "auto"
+) -> Dict[str, Any]:
+    """
+    Nhận diện màu sắc và độ sáng vùng góc trên bên trái (nơi đặt caption/hashtag)
+    để đồng bộ màu chữ caption với màu chữ chạy lyric hoặc chọn màu tương phản phù hợp nhất với ảnh.
+    """
+    default_style = {
+        "color": lyric_primary_color,
+        "outline_color": "&H00000000",
+        "outline": 1.8,
+        "shadow": 1.3,
+        "avg_luma": None,
+        "top_left_rgb": None,
+        "reason": "Đồng bộ trực tiếp với màu chữ chạy lyric"
+    }
+
+    if not image_path or not Path(image_path).is_file():
+        return default_style
+
+    try:
+        from PIL import Image
+        with Image.open(image_path) as im:
+            rgb_im = im.convert("RGB")
+            w, h = rgb_im.size
+            crop_box = (0, 0, max(1, int(w * 0.45)), max(1, int(h * 0.28)))
+            tl_region = rgb_im.crop(crop_box).resize((64, 64))
+            pixels = list(tl_region.get_flattened_data() if hasattr(tl_region, "get_flattened_data") else tl_region.getdata())
+            n = max(1, len(pixels))
+            mean_r = sum(p[0] for p in pixels) / n
+            mean_g = sum(p[1] for p in pixels) / n
+            mean_b = sum(p[2] for p in pixels) / n
+            avg_luma = 0.299 * mean_r + 0.587 * mean_g + 0.114 * mean_b
+    except Exception:
+        return default_style
+
+    lr, lg, lb = ass_color_to_rgb(lyric_primary_color)
+    color_dist = math.sqrt((lr - mean_r) ** 2 + (lg - mean_g) ** 2 + (lb - mean_b) ** 2)
+
+    # Mặc định ưu tiên đồng bộ đúng màu chữ chạy lyric (Karaoke Fill)
+    chosen_color = lyric_primary_color
+    outline_color = "&H00000000"
+    outline_w = 2.2 if avg_luma >= 120.0 else 1.6
+    shadow_w = 1.5 if avg_luma >= 120.0 else 1.2
+    reason = f"Đồng bộ màu chữ chạy lyric (luma góc trên trái = {avg_luma:.1f}, độ tách màu = {color_dist:.1f})"
+
+    if mode == "image_adaptive":
+        # Chọn màu theo độ sáng và tông màu vùng ảnh nền
+        if avg_luma >= 175.0:
+            # Nền rất sáng -> dùng tông trầm ấm tương phản cao kèm viền sáng nhẹ
+            chosen_color = rgb_to_ass_color(42, 28, 18)
+            outline_color = "&H00F5F0E6"
+            outline_w = 1.8
+            shadow_w = 1.0
+            reason = f"Tự động chọn tông trầm ấm cho nền góc trên sáng (luma = {avg_luma:.1f})"
+        elif avg_luma >= 120.0:
+            # Nền trung tính / hoàng hôn -> giữ màu vàng hổ phách nổi bật kèm viền đen rõ nét
+            chosen_color = lyric_primary_color
+            outline_color = "&H00000000"
+            outline_w = 2.2
+            shadow_w = 1.5
+            reason = f"Nền trung tính/hoàng hôn (luma = {avg_luma:.1f}) -> dùng màu vàng đồng bộ lyric kèm viền đen đậm"
+        else:
+            # Nền tối -> màu lyric sáng nổi bật với viền mảnh tinh tế
+            chosen_color = lyric_primary_color
+            outline_color = "&H00000000"
+            outline_w = 1.6
+            shadow_w = 1.2
+            reason = f"Nền tối (luma = {avg_luma:.1f}) -> dùng màu đồng bộ lyric nổi bật"
+    elif mode == "auto":
+        # Hybrid: ưu tiên cùng màu chữ chạy lyric, chỉ đổi màu nếu nền quá sáng và trùng màu khiến chữ chìm
+        if avg_luma > 185.0 and color_dist < 65.0:
+            chosen_color = rgb_to_ass_color(42, 28, 18)
+            outline_color = "&H00F5F0E6"
+            outline_w = 2.0
+            shadow_w = 1.0
+            reason = f"Nền sáng trùng màu lyric (luma = {avg_luma:.1f}, dist = {color_dist:.1f}) -> tự đổi tông trầm tương phản"
+
+    return {
+        "color": chosen_color,
+        "outline_color": outline_color,
+        "outline": outline_w,
+        "shadow": shadow_w,
+        "avg_luma": round(avg_luma, 1),
+        "top_left_rgb": (round(mean_r, 1), round(mean_g, 1), round(mean_b, 1)),
+        "reason": reason
+    }
+
+
 def export_karaoke_ass(
     lines: List[LineSegment],
     title: str = "Karaoke Lyrics",
@@ -375,12 +490,18 @@ def export_karaoke_ass(
     alignment: int = 2,                      # Căn giữa ở 1/3 dưới màn hình (Bottom-Center)
     margin_v: Optional[int] = None,          # Lề đáy (tự động tính an toàn cho 9:16 TikTok/Zalo)
     signature: Optional[str] = None,         # Chữ ký thương hiệu / tác giả (ví dụ: "H O A N G A N")
-    hashtags: Optional[str] = None           # Dải hashtag trên video (ví dụ: "#nhachay #tamtrang")
+    hashtags: Optional[str] = None,          # Dải hashtag trên video (ví dụ: "#nhachay #tamtrang")
+    artist: str = "",                        # Tên ca sĩ dùng cho auto-hashtag
+    hashtag_color: Optional[str] = None,     # Màu chữ caption/hashtag (mặc định đồng bộ màu chữ chạy lyric)
+    hashtag_font_size: Optional[int] = None, # Cỡ chữ caption/hashtag (mặc định ~72% cỡ chữ lyric để lyric luôn lớn hơn)
+    background_image: Optional[Path] = None, # Ảnh nền để nhận diện độ sáng/màu sắc tối ưu cho caption
+    caption_color_mode: str = "auto"         # 'auto' | 'match_lyric' | 'image_adaptive'
 ) -> str:
     """
     Xuất định dạng Karaoke ASS (Advanced SubStation Alpha) với hiệu ứng đổi màu \\k.
     Mặc định: Phông chữ nghiêng mềm mại nghệ thuật (khác biệt với font Montserrat hành chính của biên bản họp).
-    Hỗ trợ chèn Chữ ký (Signature) và Hashtag nghệ thuật cố định trên video.
+    Hỗ trợ chèn Chữ ký (Signature) và Hashtag nghệ thuật cố định trên video,
+    đồng bộ màu caption với màu chữ chạy lyric hoặc tự thích ứng theo màu ảnh nền.
     """
     res_w, res_h = resolution.lower().split("x")
     int_w, int_h = int(res_w), int(res_h)
@@ -431,12 +552,24 @@ def export_karaoke_ass(
         styles_block.append(
             f"Style: Signature,Arial,24,&H30FFFFFF,&H30FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,3.5,0,1,1.2,0.8,3,40,{sig_margin_r},{sig_margin_v_bottom},1"
         )
-    # Style cho Hashtag (Căn Top-Left, Alignment 7, mỗi hashtag xuống dòng, cùng font và cùng cỡ chữ f_size với lyric, in nghiêng)
+    # Style cho Hashtag/Caption (Căn Top-Left, Alignment 7, mỗi hashtag xuống dòng, cùng font Script in nghiêng,
+    # cỡ chữ ~72% cỡ chữ lyric để lời bài hát luôn lớn và nổi bật hơn caption).
+    # Màu chữ đồng bộ với màu chữ chạy lyric (c_primary) hoặc tự thích ứng theo màu vùng ảnh nền
     if hashtags:
         tag_margin_l = 50
         tag_margin_v_top = 55 if int_h == 1440 else (75 if int_h > int_w else 40)
+        tag_f_size = hashtag_font_size or max(30, int(round(f_size * 0.72)))
+        cap_style = detect_caption_style_from_image(
+            image_path=background_image,
+            lyric_primary_color=c_primary,
+            mode=caption_color_mode
+        )
+        c_tag = hashtag_color or cap_style["color"]
+        c_tag_outline = cap_style["outline_color"]
+        tag_outline_w = cap_style["outline"]
+        tag_shadow_w = cap_style["shadow"]
         styles_block.append(
-            f"Style: Hashtag,{f_name},{f_size},&H25F0E0D0,&H25F0E0D0,&H00000000,&H64000000,0,-1,0,0,100,100,1.2,0,1,1.0,0.8,7,{tag_margin_l},40,{tag_margin_v_top},1"
+            f"Style: Hashtag,{f_name},{tag_f_size},{c_tag},{c_tag},{c_tag_outline},&H64000000,0,-1,0,0,100,100,1.2,0,1,{tag_outline_w},{tag_shadow_w},7,{tag_margin_l},40,{tag_margin_v_top},1"
         )
 
     all_styles = "\n".join(styles_block)
