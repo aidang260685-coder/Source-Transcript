@@ -52,6 +52,8 @@ Tài liệu này (`AGENTS.md`) thiết lập các quy tắc bắt buộc cho to�
    - [`graphify`](./doc/Skill/graphify/SKILL.md): Tra cứu kiến trúc dự án và quan hệ module thông qua đồ thị tri thức mã nguồn AST (`graphify-out/`).
    - [`cyber-security-expert`](./doc/Skill/cyber-security-expert/SKILL.md): Rà soát an ninh mã nguồn, quét lỗ hổng và kiểm tra Release Gate trước khi xuất bản.
    - [`code-review`](./doc/Skill/code-review/SKILL.md): Tự động review chất lượng mã nguồn Python, script xử lý và harness.
+   - [`pdf-digital-signer`](./doc/Skill/pdf-digital-signer/SKILL.md): Thiết kế, chẩn đoán lỗi, kiểm thử và đóng gói công cụ ký số PDF chuẩn pháp lý PAdES/PKCS#7 (USB Token SAFE-CA / PKCS#11, nhúng chuỗi CA, khung chữ ký vector 2 cột tiếng Việt, nhận diện đơn hàng nhiều trang & điểm neo chữ ký bên bán, bản build Windows `.exe` độc lập).
+   - [`phan-tich-va-viet-nhac`](./doc/Skill/phan-tich-va-viet-nhac/SKILL.md): Phân tích bài nhạc & lời hát tiếng Việt (tempo, giọng, vòng hợp âm 8 ô nhịp, cấu trúc, groove, 6 thanh điệu & prosody tiếng Việt), tự động lập blueprint cover, tạo nền MIDI 4-track có kiểm chứng ngược cho 9 phong cách cover và xuất hướng dẫn cover chi tiết qua `tools/music_cover_studio.py`.
 
 ---
 

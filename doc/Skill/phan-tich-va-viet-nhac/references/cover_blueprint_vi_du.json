@@ -1,0 +1,26 @@
+{
+  "title": "Lênh Đênh (ví dụ blueprint từ báo cáo phân tích)",
+  "key_tonic": "B",
+  "mode": "minor",
+  "tempo": 123,
+  "time_signature": "4/4",
+  "style": "acoustic_ballad",
+  "notes": "Hợp âm: bass root từ phân tích (độ tin cậy cao), chất lượng hợp âm (7/sus) độ tin cậy trung bình. Cấu trúc/ô nhịp chỉ gần đúng (±2-4 ô), cần kiểm chứng lại bằng tai.",
+  "loops": {
+    "A": ["F#m7", "F#m7", "Em7", "Em7", "F#m7", "F#m7", "Bm", "Bm"],
+    "B": ["Bm", "Bm", "F#7", "F#7", "Em7", "Em7", "F#7", "F#7"],
+    "OUT": ["Bm", "Bm", "Bm", "B"]
+  },
+  "sections": [
+    {"name": "Intro", "loop": "A", "bars": 8, "intensity": 0},
+    {"name": "Verse 1", "loop": "A", "bars": 24, "intensity": 1},
+    {"name": "Pre-Chorus", "loop": "A", "bars": 8, "intensity": 2},
+    {"name": "Chorus 1", "loop": "B", "bars": 16, "intensity": 3},
+    {"name": "Interlude", "loop": "A", "bars": 8, "intensity": 0},
+    {"name": "Pre-Chorus 2", "loop": "A", "bars": 16, "intensity": 2},
+    {"name": "Chorus 2", "loop": "B", "bars": 16, "intensity": 3},
+    {"name": "Bridge & Stop", "loop": "A", "bars": 8, "intensity": 1, "stop_last_bar": true},
+    {"name": "Final Chorus", "loop": "B", "bars": 16, "intensity": 4},
+    {"name": "Outro", "loop": "OUT", "bars": 4, "intensity": 0}
+  ]
+}

@@ -11,11 +11,18 @@ cho Công ty TNHH Kiên Thành Tín (KTT).
 __version__ = "2026.1.0"
 __author__ = "Senior AI Cognitive System Architect"
 
-from .orchestrator import AutonomousMeetingHarness
+try:
+    from .orchestrator import AutonomousMeetingHarness
+except ImportError:
+    AutonomousMeetingHarness = None  # type: ignore
+
 from .schemas import MeetingAST, VerificationReport, ActionItem, Attendee
+from .music_cover import MusicCoverHarnessRunner, HarnessBudget
 
 __all__ = [
     "AutonomousMeetingHarness",
+    "MusicCoverHarnessRunner",
+    "HarnessBudget",
     "MeetingAST",
     "VerificationReport",
     "ActionItem",
