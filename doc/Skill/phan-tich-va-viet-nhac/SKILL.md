@@ -131,3 +131,11 @@ Hệ thống sẽ tự động:
 
 - **Sáng tác mới:** làm rõ chủ đề/cảm xúc → chọn giọng/tempo/cấu trúc → đề xuất 2–3 tiến trình hợp âm → thiết kế motif giai điệu bám thanh điệu tiếng Việt → viết lời gốc → dựng blueprint và xuất nền MIDI demo.
 - **Luyện tập:** giải thích lý thuyết bằng chính bài đang phân tích, đưa bài tập theo trình độ (nghe root bass, đánh chord giản lược, tập groove từng đoạn).
+
+# Quy trình AI Voice Cover (Giữ nguyên giai điệu gốc + Đổi phong cách)
+
+Khi người dùng muốn **AI hát cover giữ nguyên 100% giai điệu gốc** (hoặc khi các nền tảng như Suno chặn upload bản thu gốc do nhận diện bản quyền):
+
+1. **Tách Vocal & Beat (Stem Separation):** Dùng **UVR5 (Ultimate Vocal Remover)** hoặc **Demucs** tách file audio gốc thành `Vocals` và `Instrumental`.
+2. **Đổi giọng hát AI (RVC - Retrieval-based Voice Conversion):** Đưa `Vocals` qua model giọng AI mong muốn (ví dụ giọng nam trầm/trung) để giữ nguyên giai điệu, nhịp và luyến láy gốc.
+3. **Ghép với Backing Track mới:** Ghép `AI Vocals` với **MP3 320kbps Backing Track** / **MIDI 4-track** do `tools/music_cover_studio.py` xuất ra trong DAW, cân chỉnh âm lượng và xuất bản (tuân thủ quy định bản quyền khi đăng tải công khai).

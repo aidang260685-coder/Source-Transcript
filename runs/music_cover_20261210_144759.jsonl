@@ -1,0 +1,6 @@
+{"run_id": "20261210_144759", "attempt": 0, "phase": "GATHER", "status": "ok", "elapsed_ms": 1, "summary": {"sources": ["audio:816db4f9", "lyrics:none"], "lyric_lines": 0}}
+{"run_id": "20261210_144759", "attempt": 0, "phase": "ACT_DSP", "status": "ok", "elapsed_ms": 5455, "summary": {"tempo_bpm": 123.0, "key_top": [["B minor", 0.684], ["F# minor", 0.683]]}}
+{"run_id": "20261210_144759", "attempt": 1, "phase": "CURATE", "status": "ok", "elapsed_ms": 0, "summary": {"strict_repair": false, "dropped_count": 1, "vocal_onset_s": null, "token_estimate": 419}}
+{"run_id": "20261210_144759", "attempt": 1, "phase": "ACT", "status": "ok", "elapsed_ms": 24, "summary": {"styles": ["acoustic_piano_unplugged"], "render_mp3": false, "with_vocal": false}}
+{"run_id": "20261210_144759", "attempt": 1, "phase": "VERIFY", "status": "passed", "elapsed_ms": 0, "summary": {"passed": 8, "total": 8, "blockers_failed": []}}
+{"run_id": "20261210_144759", "attempt": 1, "phase": "PUBLISH", "status": "verified", "elapsed_ms": 1, "summary": {"published_dir": "output\\music\\LÊNH_ĐÊNH_(feat._KOALAOKE)_-_THE_MASKED_SINGER_VIETNAM_2026\\cover"}}
