@@ -25,7 +25,7 @@ project/
   evidence/            audio.mp3, transcript.md (có mm:ss), frames/, evidence_log.csv
   kb/                  SEG-xx.md: tri thức có cấu trúc (đầu vào graphify)
   graphify-out/        graph.json, GRAPH_REPORT.md, graph.html
-  docs/                BA_Dev_Spec.md, User_Guide.md, images/
+  docs/                BA_Dev_Spec.md, User_Guide.md, Training_Guide.md, images/
   verify/verify.py     kiểm chứng tự động (mục 8)
 ```
 
@@ -85,7 +85,8 @@ Graphify biến thư mục kb/ (cùng transcript, ảnh) thành đồ thị tri 
 
 ## 7. Tổng hợp tài liệu (sau khi mọi segment có kb_done và graph_done)
 A. BA & Dev Spec: Context & Actor; mô hình tri thức nghiệp vụ (với BSC: 4 góc nhìn, mục tiêu, KPI, công thức đo, ĐVT, tỷ trọng, chỉ tiêu năm/quý, người chịu trách nhiệm, ngưỡng RAG, cách chấm điểm); Happy Path [IMG-XX]; Screen Inventory & Navigation; UI & Component Mapping; Field Dictionary; Business Rules BR-XX; Data & API Hints [HINT] (với SQL Server: có thể phác payload XML và tham số stored procedure, luôn gắn [HINT]); Acceptance Criteria Given/When/Then (có ca âm); Edge Cases & TBD gom cuối; bảng Traceability BR - IMG - AC.
-B. Hướng dẫn sử dụng: mục đích, điều kiện trước, từng tác vụ gồm bước đánh số, mỗi bước một ảnh, câu lệnh ngắn bắt đầu bằng động từ, kết quả mong đợi, lưu ý/cảnh báo, lỗi thường gặp (chỉ lấy lỗi có trong video). Không dùng thuật ngữ kỹ thuật hay BR-XX.
+B. Hướng dẫn sử dụng (`User_Guide.md`): mục đích, điều kiện trước, từng tác vụ gồm bước đánh số, mỗi bước một ảnh, câu lệnh ngắn bắt đầu bằng động từ, kết quả mong đợi, lưu ý/cảnh báo, lỗi thường gặp (chỉ lấy lỗi có trong video). Không dùng thuật ngữ kỹ thuật hay BR-XX.
+C. Tài liệu Training nội bộ (`Training_Guide.md` — thay thế việc ngồi xem video): mục tiêu bài học, tóm tắt luồng nghiệp vụ tổng thể (đối chiếu chéo từ transcript + UI), lộ trình thực hành từng phần có ảnh minh họa (đã cắt bỏ màn hình phụ/webcam nếu có), checklist tự kiểm tra cho học viên và các lỗi hay gặp.
 Định dạng: Markdown kèm docs/images/ mặc định. Nếu cần .docx/PDF dùng font an toàn tiếng Việt (Arial/Times New Roman) và nhúng ảnh đúng thứ tự bước.
 
 ## 8. Kiểm chứng (feedback loop bắt buộc)
