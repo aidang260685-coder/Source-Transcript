@@ -1,0 +1,48 @@
+{
+  "video": "input/videos/TOPPION_PRE_TRAINING KHOÁ BSC 21,22.12 HCM.mp4",
+  "duration_seconds": 2334.98,
+  "segments": [
+    {
+      "id": "SEG-01",
+      "range": "00:00-11:45",
+      "topic": "Đăng nhập, Dashboard tổng quan & Thiết lập cơ cấu tổ chức (Bộ phận, Chức vụ, Nhóm quyền, Nhân viên)",
+      "type": "app-ops",
+      "status": "verified",
+      "evidence_done": true,
+      "kb_done": true,
+      "graph_done": true,
+      "outputs": [
+        "kb/SEG-01.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "SEG-02",
+      "range": "11:45-24:10",
+      "topic": "Phân tích hiện trạng doanh nghiệp, Phân khúc, Đối thủ, Yếu tố thành công ngành & Điểm mạnh",
+      "type": "mixed",
+      "status": "verified",
+      "evidence_done": true,
+      "kb_done": true,
+      "graph_done": true,
+      "outputs": [
+        "kb/SEG-02.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "SEG-03",
+      "range": "24:10-38:55",
+      "topic": "SWOT (Điểm yếu, Cơ hội, Thách thức, Chiến lược SO/WO/ST/WT), Bản đồ chiến lược BSC & Mô hình xương cá",
+      "type": "mixed",
+      "status": "verified",
+      "evidence_done": true,
+      "kb_done": true,
+      "graph_done": true,
+      "outputs": [
+        "kb/SEG-03.md"
+      ],
+      "notes": ""
+    }
+  ]
+}

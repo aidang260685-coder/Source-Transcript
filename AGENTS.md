@@ -54,6 +54,7 @@ Tài liệu này (`AGENTS.md`) thiết lập các quy tắc bắt buộc cho to�
    - [`code-review`](./doc/Skill/code-review/SKILL.md): Tự động review chất lượng mã nguồn Python, script xử lý và harness.
    - [`pdf-digital-signer`](./doc/Skill/pdf-digital-signer/SKILL.md): Thiết kế, chẩn đoán lỗi, kiểm thử và đóng gói công cụ ký số PDF chuẩn pháp lý PAdES/PKCS#7 (USB Token SAFE-CA / PKCS#11, nhúng chuỗi CA, khung chữ ký vector 2 cột tiếng Việt, nhận diện đơn hàng nhiều trang & điểm neo chữ ký bên bán, bản build Windows `.exe` độc lập).
    - [`phan-tich-va-viet-nhac`](./doc/Skill/phan-tich-va-viet-nhac/SKILL.md): Phân tích bài nhạc & lời hát tiếng Việt (tempo, giọng, vòng hợp âm 8 ô nhịp, cấu trúc, groove, 6 thanh điệu & prosody tiếng Việt), tự động lập blueprint cover, tạo nền MIDI 4-track có kiểm chứng ngược cho 9 phong cách cover và xuất hướng dẫn cover chi tiết qua `tools/music_cover_studio.py`.
+   - [`video-to-docs-harness`](./doc/Skill/video-to-docs-harness/SKILL.md): Xử lý video đào tạo/hướng dẫn phần mềm dài thành kho tri thức (`kb/`), tài liệu phân tích nghiệp vụ BA/Dev (`BA_Dev_Spec.md`) và hướng dẫn sử dụng có ảnh (`User_Guide.md`), theo mô hình Harness Engineering và Graphify.
 
 ---
 

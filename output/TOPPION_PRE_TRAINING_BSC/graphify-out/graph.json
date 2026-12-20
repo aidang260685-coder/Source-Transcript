@@ -1,0 +1,138 @@
+{
+  "nodes": [
+    {
+      "id": "Phần mềm Topgen / TopKPI (`topkpi.toppion.com.vn`)",
+      "type": "System",
+      "source": "SEG-01"
+    },
+    {
+      "id": "Admin (toàn quyền hệ thống)",
+      "type": "Role",
+      "source": "SEG-01"
+    },
+    {
+      "id": "Trưởng phòng (chỉ thao tác phòng ban mình: xương cá, đo lường, phân bổ tỷ trọng)",
+      "type": "Role",
+      "source": "SEG-01"
+    },
+    {
+      "id": "Nhân viên (xem thông tin cấp trên giao, báo cáo KPI cá nhân)",
+      "type": "Role",
+      "source": "SEG-01"
+    },
+    {
+      "id": "Bước 1 Đánh giá (`/danh-gia/`)",
+      "type": "Module",
+      "source": "SEG-02"
+    },
+    {
+      "id": "Phân khúc khách hàng (hiện tại & tương lai)",
+      "type": "Concept",
+      "source": "SEG-02"
+    },
+    {
+      "id": "Đối thủ cạnh tranh & Điểm mạnh đối thủ",
+      "type": "Concept",
+      "source": "SEG-02"
+    },
+    {
+      "id": "Lợi thế cạnh tranh của doanh nghiệp",
+      "type": "Concept",
+      "source": "SEG-02"
+    },
+    {
+      "id": "Yếu tố thành công ngành (7 yếu tố)",
+      "type": "Concept",
+      "source": "SEG-02"
+    },
+    {
+      "id": "Tài chính",
+      "type": "Perspective",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Khách hàng",
+      "type": "Perspective",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Quy trình",
+      "type": "Perspective",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Học hỏi & Phát triển",
+      "type": "Perspective",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Bước 2 Phân tích SWOT (`/xay-dung-chien-luoc/swot/`)",
+      "type": "Module",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Bước 2 Xây dựng chiến lược (`/xay-dung-chien-luoc/chien-luoc/`)",
+      "type": "Module",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Bước 3 Kết quả chiến lược (`/ket-qua-chien-luoc/ket-qua/`)",
+      "type": "Module",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Bước 4 Bản đồ chiến lược (`/ban-do-chien-luoc/`)",
+      "type": "Module",
+      "source": "SEG-03"
+    },
+    {
+      "id": "Bước 5 Mô hình xương cá",
+      "type": "Module",
+      "source": "SEG-03"
+    }
+  ],
+  "edges": [
+    {
+      "from": "Role:Admin",
+      "relation": "quản_lý",
+      "to": "Screen:SCR-02 Quản lý bộ phận",
+      "source": "SEG-01"
+    },
+    {
+      "from": "Role:Admin",
+      "relation": "gán_quyền",
+      "to": "Role:Trưởng phòng, Nhân viên",
+      "source": "SEG-01"
+    },
+    {
+      "from": "Module:Bước 1 Đánh giá",
+      "relation": "cung_cấp_đầu_vào",
+      "to": "Module:Bước 2 Phân tích SWOT",
+      "source": "SEG-02"
+    },
+    {
+      "from": "Module:SWOT",
+      "relation": "tổ_hợp_thành",
+      "to": "Module:Chiến lược SO/WO/ST/WT",
+      "source": "SEG-03"
+    },
+    {
+      "from": "Module:Chiến lược",
+      "relation": "gán_với",
+      "to": "Module:Kết quả chiến lược",
+      "source": "SEG-03"
+    },
+    {
+      "from": "Module:Bản đồ chiến lược",
+      "relation": "chứa",
+      "to": "Perspective:Tài chính, Khách hàng, Quy trình, Học hỏi & Phát triển",
+      "source": "SEG-03"
+    },
+    {
+      "from": "Module:Bản đồ chiến lược",
+      "relation": "bẻ_nhỏ_thành",
+      "to": "Module:Mô hình xương cá",
+      "source": "SEG-03"
+    }
+  ]
+}
