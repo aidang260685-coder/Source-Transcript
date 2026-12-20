@@ -85,6 +85,18 @@ flowchart LR
 | SCR-08 | Bước 3: Kết quả chiến lược | `/ket-qua-chien-luoc/ket-qua/` | ![Kết quả chiến lược](images/IMG-07_3100_b3-ket-qua-chien-luoc.jpg) |
 | SCR-09 | Bước 4: Bản đồ chiến lược | `/ban-do-chien-luoc/` | ![Bản đồ chiến lược](images/IMG-08_3400_b4-ban-do-chien-luoc.jpg) |
 
+### 3.1. UI & Component Mapping chi tiết (Phân tích cho BA & Dev)
+Quan sát từ các khung hình thực tế (`raw_0001` → `raw_0034` và `IMG-01` → `IMG-08`):
+- **Màn hình chọn phân hệ (`raw_0003`)**: Sau đăng nhập, hệ thống có 3 phân hệ chính: `KPI/BSC`, `Văn hóa`, `Quy trình`.
+- **Dashboard (`/dashboard/`, `IMG-01` / `raw_0006`)**:
+  - **Khối Balanced Scorecard (BSC)**: Hiển thị điểm tổng hợp (vd: `87.98%`), `Tỷ trọng 100%`, `Quỹ điểm đạt: 87.98%`.
+  - **Khối BSC Overview**: Biểu đồ Radar 4 trục (*Tài chính, Khách hàng, Quy trình, Học hỏi & Phát triển*).
+  - **4 Đồng hồ (Gauge Charts)**: Hiển thị % hoàn thành riêng từng góc nhìn BSC.
+  - **Bảng Danh sách Dự án & Cột Việc trong ngày**: Theo dõi tiến độ từng dự án/mục tiêu và nhắc việc cá nhân.
+- **Ma trận phân quyền (`Nhóm quyền`)**: Popup **Chỉnh sửa nhóm quyền** thiết kế dạng **Ma trận phân quyền (Permission Matrix)** theo từng module/chức năng × hành động (`Xem`, `Thêm`, `Sửa`, `Xóa`, `Export`, `Import`, `Xét duyệt`).
+- **Popup Gợi ý Mô hình 7S (nút Bóng đèn ở Bước 1 & SWOT, `IMG-09 @20:20`)**: Khi bấm biểu tượng bóng đèn trên khối *Điểm mạnh/Điểm yếu*, hệ thống mở popup **Mô Hình 7S** gồm 7 nhóm (`1. Strategy`, `2. Structure`, `3. System`, `4. Style`, `5. Staff`, `6. Skills`, `7. Shared Value`) với checkbox chọn và ô nhập nội dung để đẩy thẳng vào danh sách.
+  ![Popup Gợi ý Mô hình 7S](images/IMG-09_2020_goi-y-mo-hinh-7s.jpg)
+
 ## 4. Business Rules (BR-XX)
 - **BR-01**: Mỗi doanh nghiệp sử dụng email Admin đã đăng ký với BTC để đăng nhập lần đầu `[TRANSCRIPT 00:55]`.
 - **BR-02**: Đơn vị tổ chức chia 2 loại: `Bộ phận` (phòng ban nội bộ) và `Công ty` (công ty con độc lập) `[IMG-02 @03:00]`, `[TRANSCRIPT 03:37]`.

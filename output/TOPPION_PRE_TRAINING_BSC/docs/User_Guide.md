@@ -68,8 +68,10 @@ Hệ thống tạo sẵn **3 nhóm quyền mặc định**:
 Vào menu trái → **Triển khai BSC → 1. Đánh giá**:
 1. Nhập thông tin hiện trạng doanh nghiệp (quy mô, số lượng chi nhánh).
 2. Nhập **Phân khúc khách hàng** (phân khúc hiện tại và phân khúc mục tiêu trong tương lai).
-3. Nhập **Đối thủ cạnh tranh**, **Điểm mạnh đối thủ** và **Lợi thế cạnh tranh của doanh nghiệp** bằng cách nhấn dấu **`+`** ở từng khối.
-4. Chọn và chấm điểm **7 yếu tố thành công ngành** theo mức độ quan trọng/đáp ứng của doanh nghiệp.
+3. **Sử dụng nút Bóng đèn (Gợi ý) trên từng khối**:
+   - Tại khối **Điểm mạnh công ty**: Nhấn biểu tượng **Bóng đèn** để mở **Popup Mô hình 7S** (`Strategy, Structure, System, Style, Staff, Skills, Shared Value`), tích chọn và nhập nội dung rồi nhấn **Chọn**.
+   - Tại khối **Yếu tố thành công ngành**: Nhấn biểu tượng **Bóng đèn** để mở **Bảng chấm điểm KSF (Key Success Factors)**, tích chọn và chấm điểm định lượng.
+4. Nhập **Đối thủ cạnh tranh**, **Điểm mạnh đối thủ** và **Lợi thế cạnh tranh của doanh nghiệp** bằng cách nhấn dấu **`+`** ở từng khối.
 5. Nhấn **Lưu** ở góc trên bên phải để ghi nhận dữ liệu.
 
 ![Bước 1 Đánh giá](images/IMG-04_1700_b1-danh-gia.jpg)
