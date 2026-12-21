@@ -299,3 +299,62 @@ Quan sát từ các khung hình thực tế (`raw_0001` → `raw_0034` và `IMG-
 - Nhóm Bước 1: `Buoc_1_Buc_Tranh_Tam_Nhin.pdf`, `Buoc_1_Diem_Manh_Cong_Ty.pdf`, `Buoc_1_Diem_Manh_Doi_Thu.pdf`, `Buoc_1_Doi_Thu.pdf`, `Buoc_1_Loi_The_Canh_Tranh.pdf`, `Buoc_1_Yeu_To_Thanh_Cong_Nganh.pdf`.
 - Nhóm Bước 2 (SWOT): `Buoc 2.2.1 - Diem manh.pdf`, `Buoc 2.2.2 - Diem yeu.pdf`, `Buoc 2.2.3 - Co hoi.pdf`, `Buoc 2.2.4 - Thach thuc.pdf`.
 - Tài liệu nền tảng: `TailieuBSC.pdf`.
+
+---
+
+## 11. Các Mô hình & Nguyên tắc Chuẩn từ Tài liệu BSC (`TailieuBSC.pdf`) `[OBS]`
+
+### 11.1. Mô hình 10 Bước Xây dựng BSC/OKRs/KPIs của TOPPION Group
+- Bổ sung **Bước 10: Hiệu chỉnh** (rà soát phù hợp thực tế và biến động môi trường kinh doanh) vào chu trình 9 bước hiện tại trên web app.
+
+### 11.2. Các Mô hình Phân tích Chiến lược (Bước 1–2)
+- **Mô hình VRIO (Bước 1)**: Chấm điểm Yếu tố thành công ngành / Lợi thế cạnh tranh theo 4 tiêu chí: `V` (Value/Giá trị), `R` (Rare/Hiếm), `I` (Costly to Imitate/Tốn nguồn lực bắt chước), `O` (Properly Organized/Tính sẵn sàng hệ thống) → Tổng điểm.
+- **Bộ 3 Mô hình Phân tích SWOT (Bước 2)**:
+  - **7S** (`Strategy, Structure, System, Style, Staff, Skills, Shared Value`): Phân tích nội tại `(S)` & `(W)`.
+  - **PEST** (`Political, Economic, Social, Technological`): Phân tích vĩ mô `(O)` & `(T)`.
+  - **5 Áp lực cạnh tranh (Michael Porter 5 Forces)**: Đối thủ trong ngành, Đối thủ tiềm năng, Nhà cung cấp, Khách hàng, Sản phẩm thay thế → Phân tích ngành `(O)` & `(T)`.
+- **11 Loại Chiến lược thường dùng**: Hội nhập (Dọc tới, Dọc lùi, Ngang), Phát triển (Thị trường, Sản phẩm, Thâm nhập), Đa dạng hóa (Đồng tâm, Không đồng tâm), Phòng thủ (Củng cố, Rút gọn, Từ bỏ).
+
+### 11.3. 4 Nguyên tắc Validate Đường dẫn trên Bản đồ Chiến lược (Bước 4)
+1. **Nguyên tắc 01**: Đường dẫn từ dưới chỉ nối lên phương diện ngay trên hoặc trên 1 bậc (không vượt quá 2 bậc).
+2. **Nguyên tắc 02**: Một mục tiêu phải có đường dẫn từ dưới lên và đường dẫn lên trên nó.
+3. **Nguyên tắc 03**: Không vẽ đường dẫn giữa các mục tiêu cùng một phương diện (cùng hàng ngang).
+4. **Nguyên tắc 04**: Không vẽ đường dẫn từ trên xuống dưới.
+
+### 11.4. Mô hình Xương cá & Phân bổ Phòng ban (Bước 5)
+- Công thức: `Mục tiêu = CSF + KPIs` (khuyến cáo `5–8 CSF` / tổ chức, bắt đầu bằng 8 động từ khóa).
+- **Ràng buộc phân bổ**: Mỗi CSF có 1 hoặc nhiều bộ phận phụ trách; nếu `> 1` bộ phận phụ trách thì phải có **ít nhất 1 KPI cho mỗi bộ phận tương ứng**.
+
+### 11.5. Mô hình IPOO, SMART & KPI Thuận/Ngược (Bước 6)
+- **IPOO**: `Input` (Đầu vào) → `Process` (Quy trình) → `Output` (Đầu ra) → `Outcome` (Kết quả).
+- **SMART**: Specific, Measurable, Achievable, Realistic, Time-bound.
+- **KPI Thuận vs. KPI Ngược**:
+  - `KPI Thuận`: Kết quả càng cao càng tốt (`Min` là số nhỏ nhất, thường `= 0`).
+  - `KPI Ngược`: Kết quả càng thấp càng tốt (`Min` là số lớn nhất).
+  - Nếu `Thực tế < Ngưỡng chấp nhận` → không đủ điều kiện tính hiệu suất; nếu `Thực tế > Max` → hệ thống tính bằng `Max`.
+
+### 11.6. Quy tắc Validate Phân bổ Tỷ trọng (Bước 7)
+- **Cấp Công ty**: Tổng 4 phương diện = `100%`; Tổng các mục tiêu trong phương diện = tỷ trọng phương diện; Tổng các KPI trong mục tiêu = tỷ trọng mục tiêu.
+- **Cấp Phòng ban**:
+  - Tổng 4 phương diện của 1 phòng ban = `100%`.
+  - Phòng ban phụ trách chính 1 phương diện → phương diện đó phải `≥ 50` điểm tỷ trọng.
+  - Phòng ban phụ trách chính 2 phương diện → tổng 2 phương diện đó phải `≥ 70` điểm tỷ trọng.
+  - Trung bình tất cả phòng ban không được lệch quá `+/- 5` so với tỷ trọng phương diện cấp Công ty.
+
+### 11.7. Mô hình Văn hóa, Phát triển Nhân tài & Họp Quý (Bước 9)
+- **12 Loại hình Văn hóa Doanh nghiệp** (nhóm Xây dựng, Thụ động/Phòng thủ, Thúc ép/Phòng thủ).
+- **MVA 70/20/10** (Xây dựng văn hóa tổ chức) & **Leadership Development System** (`Source → Alignment → Development → Recognition`).
+- **Cấu trúc Cuộc họp Quý BSC/KPIs**: 4 bước (CEO báo cáo kết quả công ty → Trưởng phòng báo cáo & CEO góp ý → Hỗ trợ hệ thống/chính sách → Việc gấp đột xuất).
+
+---
+
+## 12. Thiết kế Database & Dữ liệu mẫu Kế hoạch BSC 2027 (Supabase/PostgreSQL)
+
+- **Migration Schema**: `supabase/migrations/20261221000001_bsc_2027_schema.sql` (trong dự án `email-automator-candidate-flow`), gồm 11 bảng chuẩn hóa:
+  - `bsc_periods`, `bsc_units`
+  - `bsc_assessments`, `bsc_swot_items`, `bsc_tows_strategies`
+  - `bsc_strategy_objectives`, `bsc_objective_links`, `bsc_fishbone_csfs`
+  - `bsc_kpis`, `bsc_kpi_actuals`, `bsc_action_plans`
+- **Seed Data Kế hoạch BSC 2027**: `supabase/migrations/20261221000002_bsc_2027_seed.sql`:
+  - Khởi tạo giai đoạn `GD1-2027` cho `Công ty TNHH Kiên Thành Tín` (Mục tiêu 2027: Doanh thu `135 tỷ VNĐ`, Lợi nhuận `12%`).
+  - Nạp đầy đủ dữ liệu thực tế Bước 1–3 (`6 S`, `8 W`, `7 O`, `3 T`, `3` chiến lược `SO-1`, `SO-2`, `WO-1`), kèm 8 mục tiêu Bản đồ chiến lược (`100%`), 8 KPI mẫu (`100%`) và 2 Action Plan 2027.
